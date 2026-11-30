@@ -2,17 +2,17 @@
 
 <div align="center">
 
-![InstalEase Banner](https://img.shields.io/badge/InstalEase-v2.0-7C3AED?style=for-the-badge&logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IndoaXRlIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBhdGggZD0iTTEyIDJMMyA3djEwbDkgNSA5LTVWN2wtOS01eiIvPjwvc3ZnPg==)
+![InstalEase Banner](https://img.shields.io/badge/InstalEase-v1.1.0-7C3AED?style=for-the-badge&logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IndoaXRlIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBhdGggZD0iTTEyIDJMMyA3djEwbDkgNSA5LTVWN2wtOS01eiIvPjwvc3ZnPg==)
 
 **Streamline Your Installment Business**
 
-[![Next.js](https://img.shields.io/badge/Next.js-14-black?style=flat-square&logo=next.js)](https://nextjs.org/)
+[![Next.js](https://img.shields.io/badge/Next.js-16-black?style=flat-square&logo=next.js)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0-blue?style=flat-square&logo=typescript)](https://www.typescriptlang.org/)
 [![Supabase](https://img.shields.io/badge/Supabase-PostgreSQL-3ECF8E?style=flat-square&logo=supabase)](https://supabase.com/)
-[![Tailwind CSS](https://img.shields.io/badge/Tailwind-3.4-38B2AC?style=flat-square&logo=tailwind-css)](https://tailwindcss.com/)
-[![License](https://img.shields.io/badge/License-Proprietary-red?style=flat-square)](LICENSE)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind-4-38B2AC?style=flat-square&logo=tailwind-css)](https://tailwindcss.com/)
+[![License](https://img.shields.io/badge/License-Proprietary-red?style=flat-square)](#license)
 
-[Demo](https://instalease.mtkcodex.tech) • [Documentation](https://docs.mtkcodex.tech) • [Report Bug](https://github.com/Kaashmalik/MTK-instalease/issues)
+[Demo](https://instalease.mtkcodex.tech) • [Documentation](./SETUP.md) • [Report Bug](https://github.com/Kaashmalik/InstallEase-new/issues)
 
 </div>
 
@@ -33,6 +33,8 @@
 See **[Master Product & Engineering Roadmap 2026](./MASTER_ROADMAP_2026.md)** for the consolidated plan covering user roles, business and installment type selection, financial correctness, security, professional UX, and release gates. Earlier phase summaries and production-readiness labels below are historical claims, not current verification.
 
 See **[Product Blueprint 2026](./PRODUCT_BLUEPRINT_2026.md)** for product scope: module catalogue and SaaS tiers, credit score/defaulter checks, collections, Pakistan → US → international expansion, and the OKLCH design system.
+
+**Delivery implementation started 30 November 2026:** see the [dated delivery plan](./docs/DELIVERY_PLAN_2026-11-30.md) and [Phase 1 discovery record](./docs/PHASE_1_DISCOVERY.md). Package version is `1.1.0`. Real-money production use is not approved by the local checks.
 
 InstalEase is a comprehensive **SaaS (Software as a Service)** platform developed by **MTK Codex** for managing installment plans in retail businesses. Perfect for shops selling home appliances, mobile phones, electronics, and furniture.
 
@@ -61,13 +63,13 @@ InstalEase is a comprehensive **SaaS (Software as a Service)** platform develope
 
 1. **Clone the repository**:
    ```bash
-   git clone https://github.com/Kaashmalik/MTK-instalease.git
-   cd MTK-instalease
+    git clone https://github.com/Kaashmalik/InstallEase-new.git
+    cd InstallEase-new/instalease
    ```
 
 2. **Install dependencies**:
    ```bash
-   npm install
+    npm ci
    ```
 
 3. **Set up environment variables**:
@@ -80,10 +82,11 @@ InstalEase is a comprehensive **SaaS (Software as a Service)** platform develope
      - Add `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` to `.env.local`
 
 4. **Set up the database**:
-   - Go to your Supabase project dashboard
-   - Navigate to SQL Editor
-   - Run the migration file: `supabase/migrations/001_initial_schema.sql`
-   - This will create all necessary tables, indexes, RLS policies, and triggers
+    - Use a separate, authorized non-production Supabase project.
+    - Read [database setup and migration safety](./supabase/README.md) before running any SQL.
+    - **Fresh-project bootstrap is not complete:** the timestamped migration currently hardens an existing V2-compatible schema; it does not create the initial tables.
+    - For an existing project, first capture and review the deployed schema. Never apply `supabase/legacy-sql/` wholesale; it contains destructive reset scripts.
+    - The [Phase 1 discovery record](./docs/PHASE_1_DISCOVERY.md) lists the schema evidence still needed.
 
 5. **Run the development server**:
    ```bash
@@ -131,7 +134,9 @@ instalease/
 - **Deployment**: Vercel, GitHub Actions (CI/CD)
 - **Responsive Design**: React Responsive
 
-## ✨ Features Implemented
+## Historical implementation inventory
+
+The checkboxes below record earlier implementation claims, not end-to-end acceptance. The quote engine and request-authentication tests exist, but contract activation, payment allocation/reconciliation, verified portal linkage, and private document handling still have open gates. CNIC OCR is transcription assistance, not identity verification.
 
 ### ✅ Phase 1: Foundation
 - [x] Next.js 14 project with TypeScript and Tailwind CSS
@@ -243,9 +248,9 @@ npm run verify:production  # Verify production deployment
 
 ### Database Migrations
 
-1. Create new migration files in `supabase/migrations/`
-2. Run migrations in Supabase SQL Editor
-3. Document schema changes in migration comments
+1. Follow [the database guide](./supabase/README.md); capture the authorized staging baseline before changing schema.
+2. Create reviewed timestamped migrations in `supabase/migrations/`, with tests and recovery notes.
+3. Rehearse on a disposable local database and staging before any separately approved production change.
 
 ## Environment Variables
 
@@ -257,11 +262,11 @@ See `env.example` for all required environment variables. Key variables:
 - `SUPABASE_SERVICE_ROLE_KEY`: Service role key (server-side only)
 
 ### Production
-- All development variables plus:
+- Supabase public configuration plus optional integrations for the approved release:
 - `NEXT_PUBLIC_SENTRY_DSN`: Sentry error tracking DSN
 - `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_AUTH_TOKEN`: Sentry configuration
-- Production payment gateway keys (JazzCash, EasyPaisa, Raast)
-- Production notification keys (Twilio, SMTP)
+- Payment gateway keys only after partner acceptance; keep `PAYMENT_GATEWAYS_ENABLED` empty until the financial and reconciliation gates pass.
+- Notification keys (Twilio, SMTP) only for explicitly authorized sending; unattended reminders are not release-approved.
 
 See `env.example` for complete list.
 
@@ -269,7 +274,7 @@ See `env.example` for complete list.
 
 ### Production Deployment
 
-InstalEase is ready for production deployment! See the comprehensive deployment guides:
+Local build success is not production readiness. Complete the [delivery release gates](./docs/DELIVERY_PLAN_2026-11-30.md#required-release-tests) before serving real identity documents or recording real money. The older deployment guides below are historical references and require review against the current workflow:
 
 - **[Quick Deployment Steps](./DEPLOYMENT_STEPS.md)** - Quick reference for deploying
 - **[Complete Deployment Guide](./DEPLOYMENT.md)** - Detailed deployment instructions
@@ -281,7 +286,7 @@ InstalEase is ready for production deployment! See the comprehensive deployment 
 1. Set up Vercel project and add environment variables
 2. Configure Supabase production tier
 3. Set up GitHub secrets for CI/CD
-4. Push to `main` branch - automatic deployment!
+4. Review `.github/workflows/ci.yml` and production-environment approvals before pushing to `main`; its deploy job is configured for production after required checks.
 
 See [DEPLOYMENT_STEPS.md](./DEPLOYMENT_STEPS.md) for detailed instructions.
 

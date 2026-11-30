@@ -59,10 +59,12 @@ export default function CustomersPage() {
     }
   };
 
-  const handleDialogClose = () => {
-    setIsDialogOpen(false);
-    setEditingCustomer(null);
+  const handleDialogOpenChange = (open: boolean) => {
+    setIsDialogOpen(open);
+    if (!open) setEditingCustomer(null);
   };
+
+  const handleDialogClose = () => handleDialogOpenChange(false);
 
   if (isLoading) {
     return (
@@ -96,7 +98,7 @@ export default function CustomersPage() {
             Manage your customer database
           </p>
         </div>
-        <Dialog open={isDialogOpen} onOpenChange={handleDialogClose}>
+        <Dialog open={isDialogOpen} onOpenChange={handleDialogOpenChange}>
           <DialogTrigger asChild>
             <Button>
               <Plus className="mr-2 h-4 w-4" />
@@ -162,6 +164,7 @@ export default function CustomersPage() {
                           <Button
                             variant="ghost"
                             size="sm"
+                            aria-label={`Edit ${customer.full_name}`}
                             onClick={() => handleEdit(customer.customer_id)}
                           >
                             <Edit className="h-4 w-4" />
@@ -169,6 +172,7 @@ export default function CustomersPage() {
                           <Button
                             variant="ghost"
                             size="sm"
+                            aria-label={`Delete ${customer.full_name}`}
                             onClick={() => handleDelete(customer.customer_id)}
                           >
                             <Trash2 className="h-4 w-4 text-destructive" />

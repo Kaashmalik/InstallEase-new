@@ -39,7 +39,12 @@ child.stdout.on("data", async data => {
     for (const route of ["/dashboard", "/customers", "/super-admin", "/auth/login-extra"]) {
       const response = await fetch(origin + route, { redirect: "manual", signal: AbortSignal.timeout(10000) });
       assert.equal(response.status, 307, `${route} requires sign-in`);
-      assert.equal(new URL(response.headers.get("location")).pathname, "/auth/login");
+      const location = response.headers.get("location");
+      assert.ok(location, `${route} includes a login redirect`);
+      const redirect = new URL(location, origin);
+      assert.equal(redirect.origin, origin, `${route} stays on the application origin`);
+      assert.equal(redirect.pathname, "/auth/login");
+      assert.equal(redirect.searchParams.get("redirect"), route, `${route} preserves the destination`);
       console.log(`PASS protected ${route}: login redirect`);
     }
     const response = await fetch(origin + "/api/reminders/send", { method: "POST", signal: AbortSignal.timeout(10000) });

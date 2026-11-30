@@ -7,6 +7,9 @@
 | `tests/phase1_security.test.sql` | Security acceptance tests. They run in one transaction that is rolled back. |
 | `tests/local/` | Runs the legacy schema, migrations and tests on a throwaway local PostgreSQL. |
 | `functions/` | Edge functions (Deno). |
+| `inspection/phase1_inventory.sql` | Read-only metadata inventory for an explicitly authorized staging project; not a migration or release test. |
+
+**Current boundary, 30 November 2026:** the migration directory is a hardening change for an existing V2-compatible database, not a fresh-project bootstrap. Do not run `supabase db push` on an empty or unknown schema. See [Phase 1 discovery](../docs/PHASE_1_DISCOVERY.md) for the required staging evidence and unresolved application/schema mismatches.
 
 ## Applying migrations (staging first)
 
@@ -15,12 +18,12 @@
    `supabase link --project-ref <staging-ref>` then `supabase db pull`.
    Compare the generated baseline with `legacy-sql/COMPLETE_SCHEMA_V2.sql` + `SCHEMA_V2_ADDITIONS.sql`.
    If they differ (different policy names, missing tables, older RPC signatures), adjust the migration before continuing.
-3. **Rehearse locally**:
+3. **Rehearse locally** in a disposable database. Docker is required for `bash supabase/tests/local/run-local.sh`. The alternative PGlite runner requires separate approval to install its optional dependency:
    `npm install --no-save @electric-sql/pglite && node supabase/tests/local/run-pglite.mjs`
    (or `bash supabase/tests/local/run-local.sh` with Docker).
 4. **Apply to staging**: `supabase db push`.
 5. **Verify staging**: `psql "$STAGING_DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/phase1_security.test.sql`.
-6. Smoke-test sign-up, login, the shop and super-admin pages, then repeat steps 1, 4 and 5 for production.
+6. Smoke-test sign-up, login, the shop and super-admin pages. Production changes require separate approval, a reviewed recovery plan, and passing release gates before repeating the applicable steps.
 
 Each migration runs in a transaction, so a failure leaves the database unchanged. Rolling back an applied migration means re-applying the previous function and policy definitions from the baseline; no data is changed.
 

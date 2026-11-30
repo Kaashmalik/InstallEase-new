@@ -1,8 +1,10 @@
 # InstalEase Setup Guide
 
-## ✅ Project Setup Complete
+## Current setup — 30 November 2026
 
-The InstalEase project has been successfully bootstrapped with all required dependencies and configurations.
+Use Node **24.x**, npm, and the committed `package-lock.json`. The application lives in the repository's `instalease/` directory. Local checks do not certify hosted authentication, database policies, or real-money workflows.
+
+See the [dated delivery plan](./docs/DELIVERY_PLAN_2026-11-30.md), [Phase 1 discovery](./docs/PHASE_1_DISCOVERY.md), and [database guide](./supabase/README.md). The structure and feature notes below are a historical overview, not a verified release manifest.
 
 ## 📁 Project Structure
 
@@ -31,11 +33,11 @@ instalease/
 │   │   └── QueryProvider.tsx   # React Query provider
 │   ├── store/
 │   │   └── auth-store.ts       # Zustand auth store
-│   ├── middleware.ts           # Route protection middleware
+│   ├── proxy.ts                # Request authentication/navigation safeguard
 │   └── __tests__/              # Unit tests
 ├── supabase/
 │   └── migrations/
-│       └── 001_initial_schema.sql  # Database schema
+│       └── 20261130120000_phase1_security_hardening.sql  # Requires existing schema
 ├── e2e/                         # Playwright E2E tests
 ├── jest.config.js               # Jest configuration
 ├── playwright.config.ts         # Playwright configuration
@@ -45,9 +47,16 @@ instalease/
 ## 🚀 Quick Start
 
 ### 1. Install Dependencies
+
+From a new checkout:
+
 ```bash
-npm install
+git clone https://github.com/Kaashmalik/InstallEase-new.git
+cd InstallEase-new/instalease
+npm ci
 ```
+
+For an existing checkout, enter `instalease/` before running npm commands. Confirm `node --version` reports 24.x; `.nvmrc` declares the target but does not install Node.
 
 ### 2. Set Up Environment Variables
 ```bash
@@ -60,15 +69,13 @@ Edit `.env.local` and add your Supabase credentials:
 - Add `NEXT_PUBLIC_SUPABASE_ANON_KEY`
 - Optionally add `SUPABASE_SERVICE_ROLE_KEY` (for server-side operations)
 
-### 3. Set Up Database
-1. Go to your Supabase project dashboard
-2. Navigate to **SQL Editor**
-3. Run the migration file: `supabase/migrations/001_initial_schema.sql`
-4. This creates:
-   - All database tables (shops, users, customers, contracts, etc.)
-   - Row Level Security (RLS) policies for multi-tenancy
-   - Indexes for performance
-   - Triggers for data integrity
+### 3. Review Database Prerequisites
+
+1. Use a separate, authorized staging project with synthetic test records.
+2. Follow [the database guide](./supabase/README.md), beginning with backup and deployed-schema discovery.
+3. **Do not run `legacy-sql/` against a real database.** It contains destructive reset scripts.
+4. The current timestamped migration assumes existing tables; a reviewed fresh-database baseline is still required.
+5. Until that baseline and the application/schema mismatch are resolved, an empty Supabase project is not a working end-to-end environment.
 
 ### 4. Run Development Server
 ```bash
@@ -86,11 +93,22 @@ npm run test:watch        # Watch mode
 npm run test:coverage     # With coverage
 ```
 
+Before submitting code, also run:
+
+```bash
+npm run lint
+npm run type-check
+npm run build
+```
+
 ### E2E Tests
 ```bash
-npm run test:e2e          # Run Playwright tests
+npx playwright install chromium
+npm run test:e2e -- --project=chromium
 npm run test:e2e:ui       # Interactive UI mode
 ```
+
+Use isolated non-production Supabase configuration. Authenticated customer tests still need seeded users/login fixtures. The full Playwright configuration includes other browser projects, whose binaries must be installed separately. Never point these tests at production.
 
 ## 📝 Key Features Implemented
 
@@ -142,7 +160,7 @@ The database includes:
 - **reminders_log**: Notification logs
 - **late_fees**: Late fee tracking
 
-All tables have RLS enabled for data isolation.
+Checked-in schemas include RLS definitions, but the deployed policies, grants, and tenant isolation must be inspected and tested independently.
 
 ## 🛠️ Next Steps
 
@@ -170,10 +188,10 @@ All tables have RLS enabled for data isolation.
 
 ### Build Errors
 - Ensure `.env.local` exists with valid Supabase credentials
-- Run `npm install` to ensure all dependencies are installed
+- Run `npm ci` to reproduce the committed dependencies
 
 ### Database Errors
-- Verify migration was run successfully in Supabase SQL Editor
+- Compare the deployed schema with the [Phase 1 inventory](./docs/PHASE_1_DISCOVERY.md); do not rerun historical reset scripts
 - Check RLS policies are enabled
 - Ensure user has proper permissions
 
@@ -190,5 +208,5 @@ For issues or questions:
 
 ---
 
-**Project Status**: ✅ Phase 1 Complete - Foundation Ready for Development
+**Project status, 30 November 2026:** delivery Phase 1 in progress. Schema discovery, financial-policy approval, and release acceptance remain open.
 
