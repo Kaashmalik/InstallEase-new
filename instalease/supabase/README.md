@@ -1,0 +1,36 @@
+# Database
+
+| Path | Purpose |
+|---|---|
+| `migrations/` | Canonical, timestamped, non-destructive migrations applied by the Supabase CLI. |
+| `legacy-sql/` | Historical scripts kept for reference. **Never run them against a real database**: `000_drop_all.sql` and `COMPLETE_SCHEMA_V2.sql` drop data. |
+| `tests/phase1_security.test.sql` | Security acceptance tests. They run in one transaction that is rolled back. |
+| `tests/local/` | Runs the legacy schema, migrations and tests on a throwaway local PostgreSQL. |
+| `functions/` | Edge functions (Deno). |
+
+## Applying migrations (staging first)
+
+1. **Back up** the target project (database and storage).
+2. **Capture the deployed schema** as the baseline:
+   `supabase link --project-ref <staging-ref>` then `supabase db pull`.
+   Compare the generated baseline with `legacy-sql/COMPLETE_SCHEMA_V2.sql` + `SCHEMA_V2_ADDITIONS.sql`.
+   If they differ (different policy names, missing tables, older RPC signatures), adjust the migration before continuing.
+3. **Rehearse locally**:
+   `npm install --no-save @electric-sql/pglite && node supabase/tests/local/run-pglite.mjs`
+   (or `bash supabase/tests/local/run-local.sh` with Docker).
+4. **Apply to staging**: `supabase db push`.
+5. **Verify staging**: `psql "$STAGING_DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/phase1_security.test.sql`.
+6. Smoke-test sign-up, login, the shop and super-admin pages, then repeat steps 1, 4 and 5 for production.
+
+Each migration runs in a transaction, so a failure leaves the database unchanged. Rolling back an applied migration means re-applying the previous function and policy definitions from the baseline; no data is changed.
+
+## `20261130120000_phase1_security_hardening.sql`
+
+| Finding | Change |
+|---|---|
+| F02 | Guard triggers: only super admins (never on themselves) or trusted server functions change `role`, `shop_id`, `is_active`. `super_admin` is granted only by an operator. Shop owners cannot change plan, limits or status. |
+| F03/F04 | Removes anonymous `EXECUTE` on all public functions. Signed-in users can no longer call `create_user_profile`, `setup_admin_user` or the legacy overloads. Legacy helpers answer only about the caller. `search_path` is pinned on `SECURITY DEFINER` functions. |
+| F05 | Replaces `FOR ALL` tenant policies with per-operation, per-role policies. Payments are append-only, contracts start `pending`, only credit roles decide, and customers see only their own records. Inactive users lose access. |
+| §10.2 | Triggers keep guarantor, contract, installment and payment references inside one shop. |
+
+Verified locally: the legacy schema passes 17/42 checks; after the migration it passes 42/42.
