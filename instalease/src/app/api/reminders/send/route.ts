@@ -1,7 +1,10 @@
 /**
  * Automated Reminders API Route
  * 
- * Sends automated reminders for due installments via SMS, WhatsApp, and Email.
+ * Marks overdue installments and applies late fees (`apply_late_fees`), then
+ * sends today's reminders via SMS, WhatsApp and email. Timing follows the
+ * shop's settings: monthly contracts a few days before, harvest contracts
+ * 30/7/1 days before by default (see `lib/domain/collections`).
  * 
  * @module app/api/reminders/send/route
  */
@@ -10,6 +13,17 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import twilio from 'twilio';
 import nodemailer from 'nodemailer';
+import {
+  collectionSettings,
+  karachiToday,
+  planReminders,
+  type NotificationSettingsRow,
+  type OpenInstallmentRow,
+} from '@/lib/domain/collections';
+
+/** `YYYY-MM-DD` shifted by whole days. */
+const shiftDate = (date: string, days: number) =>
+  new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
 /**
  * Send SMS via Twilio
@@ -122,170 +136,45 @@ export async function POST() {
       return NextResponse.json({ error: 'Access denied' }, { status: 403 });
     }
 
-    // Get installments due in next 2 days
-    const twoDaysFromNow = new Date();
-    twoDaysFromNow.setDate(twoDaysFromNow.getDate() + 2);
-    const twoDaysFromNowStr = twoDaysFromNow.toISOString().split('T')[0];
+    // Mark overdue installments and apply late fees (database rules, idempotent).
+    const { data: feeRun, error: feeError } = await supabase.rpc('apply_late_fees', { p_shop_id: profile.shop_id });
+    if (feeError) console.error('Late fee run failed:', feeError.message);
+    const lateFees = Array.isArray(feeRun) ? feeRun[0] ?? null : feeRun ?? null;
 
-    const oneDayFromNow = new Date();
-    oneDayFromNow.setDate(oneDayFromNow.getDate() + 1);
-    const oneDayFromNowStr = oneDayFromNow.toISOString().split('T')[0];
+    const { data: settingsRow } = await supabase
+      .from('notification_settings')
+      .select('reminder_days_before, reminder_days_after, late_fee_grace_days, harvest_reminder_days_before, harvest_reminder_days_after, harvest_grace_days, auto_late_fee, late_fee_percentage')
+      .eq('shop_id', profile.shop_id)
+      .maybeSingle();
+    const settings = collectionSettings(settingsRow as NotificationSettingsRow | null);
 
-    const today = new Date().toISOString().split('T')[0];
-
-    // Get installments due in 2 days (SMS reminder)
-    const { data: installments2Days, error: error2Days } = await supabase
+    // Harvest reminders start up to 90 days ahead; follow-ups run up to 120 days late.
+    const today = karachiToday();
+    const { data: rows, error: rowsError } = await supabase
       .from('installments')
       .select(`
-        *,
+        installment_id, shop_id, due_date, amount_due, amount_paid, late_fee, payment_status,
         contracts!inner(
-          contract_id,
-          customers!inner(*),
-          guarantors(*)
+          contract_id, product_name, payment_interval_months,
+          customers!inner(phone, email),
+          guarantors(phone)
         )
       `)
-      .eq('payment_status', 'pending')
       .eq('shop_id', profile.shop_id)
-      .eq('due_date', twoDaysFromNowStr);
-
-    // Get installments due in 1 day (WhatsApp/Email reminder)
-    const { data: installments1Day, error: error1Day } = await supabase
-      .from('installments')
-      .select(`
-        *,
-        contracts!inner(
-          contract_id,
-          customers!inner(*),
-          guarantors(*)
-        )
-      `)
-      .eq('payment_status', 'pending')
-      .eq('shop_id', profile.shop_id)
-      .eq('due_date', oneDayFromNowStr);
-
-    // Get overdue installments (escalation)
-    const { data: overdueInstallments, error: errorOverdue } = await supabase
-      .from('installments')
-      .select(`
-        *,
-        contracts!inner(
-          contract_id,
-          customers!inner(*),
-          guarantors(*)
-        )
-      `)
-      .eq('payment_status', 'pending')
-      .eq('shop_id', profile.shop_id)
-      .lt('due_date', today);
-
-    if (error2Days || error1Day || errorOverdue) {
-      return NextResponse.json(
-        { error: 'Failed to fetch installments' },
-        { status: 500 }
-      );
+      .in('payment_status', ['pending', 'partial', 'overdue'])
+      .gte('due_date', shiftDate(today, -120))
+      .lte('due_date', shiftDate(today, 90));
+    if (rowsError) {
+      return NextResponse.json({ error: 'Failed to fetch installments' }, { status: 500 });
     }
 
+    const planned = planReminders((rows ?? []) as unknown as OpenInstallmentRow[], settings, today);
     const reminders = [];
-
-    // Send SMS reminders (2 days before)
-    for (const installment of installments2Days || []) {
-      const contract = installment.contracts;
-      const customer = contract?.customers;
-      const guarantor = contract?.guarantors;
-
-      if (customer?.phone) {
-        const message = `Reminder: Your installment of PKR ${installment.amount_due.toLocaleString()} is due on ${installment.due_date}. Contract: ${contract?.product_name || 'N/A'}`;
-        const sent = await sendSMS(customer.phone, message);
-
-        reminders.push({
-          contract_id: contract?.contract_id,
-          installment_id: installment.installment_id,
-          shop_id: installment.shop_id,
-          reminder_type: 'sms',
-          recipient_type: 'customer',
-          delivery_status: sent ? 'sent' : 'failed',
-          message,
-        });
-      }
-
-      if (guarantor?.phone) {
-        const message = `Reminder: Guarantee installment of PKR ${installment.amount_due.toLocaleString()} is due on ${installment.due_date}.`;
-        const sent = await sendSMS(guarantor.phone, message);
-
-        reminders.push({
-          contract_id: contract?.contract_id,
-          installment_id: installment.installment_id,
-          shop_id: installment.shop_id,
-          reminder_type: 'sms',
-          recipient_type: 'guarantor',
-          delivery_status: sent ? 'sent' : 'failed',
-          message,
-        });
-      }
-    }
-
-    // Send WhatsApp/Email reminders (1 day before)
-    for (const installment of installments1Day || []) {
-      const contract = installment.contracts;
-      const customer = contract?.customers;
-      const message = `Final Reminder: Your installment of PKR ${installment.amount_due.toLocaleString()} is due tomorrow (${installment.due_date}). Please make payment to avoid late fees.`;
-
-      if (customer?.phone) {
-        const whatsappSent = await sendWhatsApp(customer.phone, message);
-
-        reminders.push({
-          contract_id: contract?.contract_id,
-          installment_id: installment.installment_id,
-          shop_id: installment.shop_id,
-          reminder_type: 'whatsapp',
-          recipient_type: 'customer',
-          delivery_status: whatsappSent ? 'sent' : 'failed',
-          message,
-        });
-      }
-
-      if (customer?.email) {
-        const emailSent = await sendEmail(
-          customer.email,
-          'Installment Payment Reminder',
-          message
-        );
-
-        reminders.push({
-          contract_id: contract?.contract_id,
-          installment_id: installment.installment_id,
-          shop_id: installment.shop_id,
-          reminder_type: 'email',
-          recipient_type: 'customer',
-          delivery_status: emailSent ? 'sent' : 'failed',
-          message,
-        });
-      }
-    }
-
-    // Send escalation reminders for overdue
-    for (const installment of overdueInstallments || []) {
-      const contract = installment.contracts;
-      const customer = contract?.customers;
-      const daysOverdue = Math.floor(
-        (new Date().getTime() - new Date(installment.due_date).getTime()) /
-          (1000 * 60 * 60 * 24)
-      );
-
-      if (customer?.phone) {
-        const message = `URGENT: Your installment of PKR ${installment.amount_due.toLocaleString()} is ${daysOverdue} day(s) overdue. Late fees may apply.`;
-        const sent = await sendSMS(customer.phone, message);
-
-        reminders.push({
-          contract_id: contract?.contract_id,
-          installment_id: installment.installment_id,
-          shop_id: installment.shop_id,
-          reminder_type: 'sms',
-          recipient_type: 'customer',
-          delivery_status: sent ? 'sent' : 'failed',
-          message,
-        });
-      }
+    for (const { to, ...reminder } of planned) {
+      const sent = reminder.reminder_type === 'sms' ? await sendSMS(to, reminder.message)
+        : reminder.reminder_type === 'whatsapp' ? await sendWhatsApp(to, reminder.message)
+          : await sendEmail(to, 'Installment Payment Reminder', reminder.message);
+      reminders.push({ ...reminder, delivery_status: sent ? 'sent' : 'failed' });
     }
 
     // Log all reminders
@@ -296,6 +185,7 @@ export async function POST() {
     return NextResponse.json({
       success: true,
       remindersSent: reminders.length,
+      lateFees,
       details: reminders,
     });
   } catch (error) {

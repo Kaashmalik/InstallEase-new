@@ -782,6 +782,65 @@ SELECT pg_temp.expect_error('VID other shops cannot upload into shop A''s folder
     'handover-videos', '5a000000-0000-4000-8000-00000000000a/handover/rogue.webm'));
 RESET ROLE;
 
+-- Collections: overdue marking and late fees, monthly vs harvest grace.
+DO $fx$
+DECLARE
+  v_today date := (now() AT TIME ZONE 'Asia/Karachi')::date;
+  v_monthly uuid;
+  v_harvest uuid;
+BEGIN
+  SELECT contract_id INTO v_monthly FROM public.contracts WHERE application_key = 'd0000000-0000-4000-8000-000000000001';
+  SELECT contract_id INTO v_harvest FROM public.contracts WHERE application_key = 'd0000000-0000-4000-8000-000000000009';
+  UPDATE public.notification_settings SET auto_late_fee = true, late_fee_percentage = 5
+  WHERE shop_id = '5a000000-0000-4000-8000-00000000000a';
+  INSERT INTO public.installments (installment_id, contract_id, shop_id, installment_number, due_date, amount_due, payment_status) VALUES
+    ('e1000000-0000-4000-8000-0000000000a1', v_monthly, '5a000000-0000-4000-8000-00000000000a', 1, v_today - 10, 5833, 'pending'),
+    ('e1000000-0000-4000-8000-0000000000a2', v_monthly, '5a000000-0000-4000-8000-00000000000a', 2, v_today - 2, 5833, 'pending'),
+    ('e1000000-0000-4000-8000-0000000000a3', v_monthly, '5a000000-0000-4000-8000-00000000000a', 3, v_today + 5, 5833, 'pending'),
+    ('e1000000-0000-4000-8000-0000000000a4', v_monthly, '5a000000-0000-4000-8000-00000000000a', 4, v_today - 30, 5833, 'partial'),
+    ('e1000000-0000-4000-8000-0000000000b1', v_harvest, '5a000000-0000-4000-8000-00000000000a', 1, v_today - 10, 212400, 'pending'),
+    ('e1000000-0000-4000-8000-0000000000b2', v_harvest, '5a000000-0000-4000-8000-00000000000a', 2, v_today - 20, 212400, 'pending');
+  -- A fee that staff already waived must not come back.
+  INSERT INTO public.late_fees (installment_id, shop_id, fee_amount, fee_percentage, days_overdue, waived)
+  VALUES ('e1000000-0000-4000-8000-0000000000a4', '5a000000-0000-4000-8000-00000000000a', 291.65, 5, 25, true);
+EXCEPTION WHEN undefined_table OR undefined_column OR not_null_violation OR foreign_key_violation THEN NULL;  -- legacy schema
+END $fx$;
+
+SELECT pg_temp.act(:RA);
+SELECT pg_temp.expect_error('COLL sales rep cannot run late fees',
+  format('SELECT * FROM public.apply_late_fees(%L)', :SHOPA));
+RESET ROLE;
+
+SELECT pg_temp.act(:OB);
+SELECT pg_temp.expect_error('COLL other shop cannot run shop A''s late fees',
+  format('SELECT * FROM public.apply_late_fees(%L)', :SHOPA));
+RESET ROLE;
+
+SELECT pg_temp.act(:CMA);
+SELECT pg_temp.expect_value('COLL marks 5 overdue, charges 2 fees after the grace period',
+  format('SELECT marked_overdue || ''/'' || fees_applied FROM public.apply_late_fees(%L)', :SHOPA), '5/2');
+SELECT pg_temp.expect_value('COLL monthly: 5% fee after 3 days; within grace and not yet due: none',
+  'SELECT string_agg(installment_number || '':'' || payment_status || '':'' || coalesce(late_fee, 0), '','' ORDER BY installment_number)
+   FROM public.installments WHERE installment_id::text LIKE ''e1000000-%-0000000000a%''',
+  '1:overdue:291.65,2:overdue:0.00,3:pending:0.00,4:overdue:0.00');
+SELECT pg_temp.expect_value('COLL harvest: no fee within 15 days, 5% after',
+  'SELECT string_agg(installment_number || '':'' || coalesce(late_fee, 0), '','' ORDER BY installment_number)
+   FROM public.installments WHERE installment_id::text LIKE ''e1000000-%-0000000000b%''',
+  '1:0.00,2:10620.00');
+SELECT pg_temp.expect_value('COLL running again changes nothing',
+  format('SELECT marked_overdue || ''/'' || fees_applied FROM public.apply_late_fees(%L)', :SHOPA), '0/0');
+SELECT pg_temp.expect_value('COLL every fee is logged',
+  'SELECT count(*) FROM public.late_fees WHERE NOT waived', '2');
+RESET ROLE;
+
+SELECT pg_temp.act(:OA);
+SELECT pg_temp.expect_error('COLL harvest grace is capped at 90 days',
+  format('UPDATE public.notification_settings SET harvest_grace_days = 200 WHERE shop_id = %L', :SHOPA), '23514');
+SELECT pg_temp.expect_rows('COLL owner sets the harvest reminder schedule',
+  format('UPDATE public.notification_settings SET harvest_reminder_days_before = %L, harvest_grace_days = 20 WHERE shop_id = %L',
+    '{45,10,2}', :SHOPA), 1);
+RESET ROLE;
+
 SELECT pg_temp.act(:OB);
 SELECT pg_temp.expect_value('OPS other shops see no installations',
   'SELECT count(*) FROM public.solar_installations', '0');

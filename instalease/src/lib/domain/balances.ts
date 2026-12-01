@@ -21,7 +21,7 @@ export type InstallmentStatus = 'pending' | 'partial' | 'paid' | 'overdue' | 'wa
 /** Statuses that can still carry an amount owed. */
 export const OPEN_STATUSES: readonly InstallmentStatus[] = ['pending', 'partial', 'overdue'];
 
-type DbMoney = number | string | null | undefined;
+export type DbMoney = number | string | null | undefined;
 
 export interface InstallmentBalanceInput {
   payment_status: InstallmentStatus | string;

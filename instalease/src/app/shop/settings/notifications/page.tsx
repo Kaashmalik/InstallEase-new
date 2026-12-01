@@ -37,6 +37,42 @@ interface NotificationSettings {
   reminder_days_after: number[];
   auto_late_fee: boolean;
   late_fee_percentage: number;
+  late_fee_grace_days: number;
+  // Harvest plans (one installment every 6 months)
+  harvest_reminder_days_before: number[];
+  harvest_reminder_days_after: number[];
+  harvest_grace_days: number;
+}
+
+/** Day choices for harvest reminders (database allows 1–90 before, 1–120 after, up to 5 each). */
+const HARVEST_BEFORE_CHOICES = [45, 30, 15, 7, 3, 1];
+const HARVEST_AFTER_CHOICES = [7, 15, 30, 45, 60];
+
+function DayChoices({ label, help, choices, value, onChange, unit }: {
+  label: string; help: string; choices: number[]; value: number[]; onChange: (days: number[]) => void; unit: string;
+}) {
+  return (
+    <fieldset>
+      <legend className="mb-2 block text-sm font-medium text-gray-700">{label}</legend>
+      <div className="flex flex-wrap gap-2">
+        {choices.map((day) => (
+          <label key={day} className="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 hover:bg-gray-50">
+            <input
+              type="checkbox"
+              className="h-4 w-4"
+              checked={value.includes(day)}
+              disabled={!value.includes(day) && value.length >= 5}
+              onChange={(e) => onChange(e.target.checked
+                ? [...value, day].sort((a, b) => b - a)
+                : value.filter((d) => d !== day))}
+            />
+            <span className="text-sm">{day} day{day > 1 ? 's' : ''} {unit}</span>
+          </label>
+        ))}
+      </div>
+      <p className="mt-1 text-xs text-gray-500">{help}</p>
+    </fieldset>
+  );
 }
 
 /**
@@ -50,6 +86,7 @@ const SETTINGS_COLUMNS = [
   'sms_enabled', 'sms_provider', 'sms_sender_id',
   'email_enabled', 'email_from_name', 'email_from_address',
   'reminder_days_before', 'reminder_days_after', 'auto_late_fee', 'late_fee_percentage',
+  'late_fee_grace_days', 'harvest_reminder_days_before', 'harvest_reminder_days_after', 'harvest_grace_days',
 ].join(', ');
 
 interface CredentialStatus {
@@ -84,6 +121,10 @@ const defaultSettings: Partial<NotificationSettings> = {
   reminder_days_after: [1, 3, 7, 14],
   auto_late_fee: true,
   late_fee_percentage: 5,
+  late_fee_grace_days: 3,
+  harvest_reminder_days_before: [30, 7, 1],
+  harvest_reminder_days_after: [7, 15, 30],
+  harvest_grace_days: 15,
 };
 
 export default function NotificationSettingsPage() {
@@ -174,6 +215,10 @@ export default function NotificationSettingsPage() {
           reminder_days_after: settings.reminder_days_after,
           auto_late_fee: settings.auto_late_fee,
           late_fee_percentage: settings.late_fee_percentage,
+          late_fee_grace_days: settings.late_fee_grace_days,
+          harvest_reminder_days_before: settings.harvest_reminder_days_before,
+          harvest_reminder_days_after: settings.harvest_reminder_days_after,
+          harvest_grace_days: settings.harvest_grace_days,
         })
         .eq('shop_id', profile.shop_id);
 
@@ -537,17 +582,82 @@ export default function NotificationSettingsPage() {
                     onChange={(e) => updateSetting('late_fee_percentage', parseFloat(e.target.value) || 0)}
                     className="w-24"
                     min={0}
-                    max={100}
+                    max={25}
                     step={0.5}
                   />
                   <span className="text-gray-600">% of installment amount</span>
                 </div>
                 <p className="text-xs text-gray-500 mt-1">
-                  Applied once when an installment becomes overdue
+                  Applied once per installment, after the grace period. A waived fee is never re-applied.
                 </p>
+              </div>
+              <div className="mt-4">
+                <label htmlFor="late-fee-grace" className="block text-sm font-medium text-gray-700 mb-1">
+                  Grace period (monthly plans)
+                </label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    id="late-fee-grace"
+                    type="number"
+                    value={settings.late_fee_grace_days ?? 3}
+                    onChange={(e) => updateSetting('late_fee_grace_days', Math.min(60, Math.max(0, parseInt(e.target.value) || 0)))}
+                    className="w-24"
+                    min={0}
+                    max={60}
+                  />
+                  <span className="text-gray-600">days after the due date</span>
+                </div>
               </div>
             </CardContent>
           )}
+        </Card>
+
+        {/* Harvest plans */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <span className="text-2xl">🌾</span> Harvest Plans (every 6 months)
+            </CardTitle>
+            <CardDescription>
+              Farmers pay after the Rabi and Kharif crops. Remind them early enough to plan the crop sale, and give
+              more time before a late fee.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <DayChoices
+              label="Reminders before the due date"
+              help="Up to 5. The day-before reminder goes by WhatsApp and email; the others by SMS."
+              choices={HARVEST_BEFORE_CHOICES}
+              value={settings?.harvest_reminder_days_before ?? [30, 7, 1]}
+              onChange={(days) => updateSetting('harvest_reminder_days_before', days)}
+              unit="before"
+            />
+            <DayChoices
+              label="Follow-ups after the due date"
+              help="Up to 5. Guarantors are also told once an installment is overdue."
+              choices={HARVEST_AFTER_CHOICES}
+              value={settings?.harvest_reminder_days_after ?? [7, 15, 30]}
+              onChange={(days) => updateSetting('harvest_reminder_days_after', [...days].sort((a, b) => a - b))}
+              unit="late"
+            />
+            <div>
+              <label htmlFor="harvest-grace" className="block text-sm font-medium text-gray-700 mb-1">
+                Grace period before the late fee
+              </label>
+              <div className="flex items-center gap-2">
+                <Input
+                  id="harvest-grace"
+                  type="number"
+                  value={settings?.harvest_grace_days ?? 15}
+                  onChange={(e) => updateSetting('harvest_grace_days', Math.min(90, Math.max(0, parseInt(e.target.value) || 0)))}
+                  className="w-24"
+                  min={0}
+                  max={90}
+                />
+                <span className="text-gray-600">days after the due date</span>
+              </div>
+            </div>
+          </CardContent>
         </Card>
 
         {/* Save Button */}

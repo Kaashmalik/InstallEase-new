@@ -99,3 +99,7 @@ Solar tubewell specs (`attributes.application = 'tubewell'` with pump HP, motor 
 ## `20261202180000_handover_videos.sql`
 
 Private `handover-videos` bucket (50 MB, WebM/MP4/MOV; staff of the shop in the first path segment may read and upload, nobody may update or delete through the API) and insert-only `contract_videos` (customer or guarantor statement, 30–150 seconds). The shop is taken from the contract, the object must be in that shop's folder, and a guarantor must be on the contract. A financed contract (`plan_id` set) cannot move to `active` until the customer's statement exists. Verified locally: suite 167/167 after migrations.
+
+## `20261202190000_harvest_collections.sql`
+
+`notification_settings` gains `late_fee_grace_days` and a harvest schedule (`harvest_reminder_days_before` default 30/7/1, `harvest_reminder_days_after` 7/15/30, `harvest_grace_days` 15), range-checked. `apply_late_fees(shop)` (owners, credit managers, admins) marks open installments past due as overdue and applies `late_fee_percentage` once per installment after the grace for that contract's interval; it never re-applies a fee recorded in `late_fees` (including waived ones) and logs each fee there. Verified locally: suite 176/176 after migrations.

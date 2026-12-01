@@ -18,11 +18,20 @@ const profileQuery = { select: jest.fn().mockReturnThis(), eq: jest.fn().mockRet
 const installmentQuery = {
   select: jest.fn().mockReturnThis(),
   eq: jest.fn().mockReturnThis(),
-  lt: jest.fn().mockReturnThis(),
+  in: jest.fn().mockReturnThis(),
+  gte: jest.fn().mockReturnThis(),
+  lte: jest.fn().mockReturnThis(),
   data: [],
   error: null,
 };
-const from = jest.fn((table: string) => table === 'users' ? profileQuery : installmentQuery);
+const settingsQuery = {
+  select: jest.fn().mockReturnThis(),
+  eq: jest.fn().mockReturnThis(),
+  maybeSingle: jest.fn(async () => ({ data: null, error: null })),
+};
+const from = jest.fn((table: string) =>
+  table === 'users' ? profileQuery : table === 'notification_settings' ? settingsQuery : installmentQuery);
+const rpc = jest.fn<(name: string, args: unknown) => Promise<unknown>>(async () => ({ data: [{ marked_overdue: 2, fees_applied: 1 }], error: null }));
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -32,7 +41,7 @@ beforeEach(() => {
     error: null,
   });
   jest.mocked(createServerClient).mockResolvedValue({
-    auth: { getUser }, from,
+    auth: { getUser }, from, rpc,
   } as unknown as Awaited<ReturnType<typeof createServerClient>>);
 });
 
@@ -74,8 +83,15 @@ describe('reminder endpoint authorization', () => {
     getUser.mockResolvedValue({ data: { user: { id: 'user-a' } }, error: null });
     expect((await POST()).status).toBe(200);
     expect(profileQuery.eq).toHaveBeenCalledWith('user_id', 'user-a');
-    expect(from.mock.calls.filter(([table]) => table === 'installments')).toHaveLength(3);
-    expect(installmentQuery.eq.mock.calls.filter(([column, value]) => column === 'shop_id' && value === 'shop-a'))
-      .toHaveLength(3);
+    expect(from.mock.calls.filter(([table]) => table === 'installments')).toHaveLength(1);
+    expect(installmentQuery.eq).toHaveBeenCalledWith('shop_id', 'shop-a');
+    expect(settingsQuery.eq).toHaveBeenCalledWith('shop_id', 'shop-a');
+  });
+
+  it('applies late fees for the authorized shop before reminding', async () => {
+    getUser.mockResolvedValue({ data: { user: { id: 'user-a' } }, error: null });
+    const response = await POST();
+    expect(rpc).toHaveBeenCalledWith('apply_late_fees', { p_shop_id: 'shop-a' });
+    expect((await response.json()).lateFees).toEqual({ marked_overdue: 2, fees_applied: 1 });
   });
 });

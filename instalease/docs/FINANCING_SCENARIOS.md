@@ -70,6 +70,7 @@ Each case below names where it is enforced and which test proves it. "Browser" p
 | Appliances | Type, capacity, inverter, AC/DC (solar), warranty, inclusions | `attributes.appliance_type` etc.; shown on the form, settings and export | Covered |
 | | Dealer formula: 20–25% advance + 3.5–4% per month flat | `flat_monthly_percent` plan | Covered |
 | | High-value items (e.g. above Rs 100,000) need post-dated cheques | Plan `high_value_amount` / `high_value_cheques`; form, route and DB trigger | Covered |
+| Collections | Reminder timing and late fees, monthly vs harvest | Reminders run marks overdue installments and applies the shop's late fee once after a grace period (`apply_late_fees`; waived fees never return). Monthly: 3 and 1 days before, follow-ups 1/3/7/14 days late, 3-day grace. Harvest: 30/7/1 days before ("plan your crop sale"), follow-ups 7/15/30, 15-day grace. Guarantors are told only once overdue. All configurable in Settings → Notifications | Covered |
 | Handover video statement | Customer confirms on camera (1–2 min) when the product is handed over; guarantor optional | "Hand over" on approved applications: guided Urdu/English script, in-browser recording (auto-stop at 2 min) or phone-camera upload; private `handover-videos` bucket; contract cannot become active without the customer's statement (DB trigger) | Covered |
 | Harvest installments | Tubewell farmers pay after each Rabi/Kharif crop | Plan "Payments: every 6 months"; tenures are numbers of payments; flat rate charged for every month of the term (10 HP, 30% advance, 4 payments: markup Rs 487,200, Rs 375,550 per payment); reducing balance and price lists stay monthly; DB re-derives the charge | Covered |
 | Solar operations | Shop's own tariff, generation per kW and pump panel factor | `shop_solar_settings`; Settings → Financing → Solar sizing | Covered |
@@ -90,7 +91,7 @@ These need product, finance or legal decisions first (see the [decision register
 6. **PTA tax for non-PTA phones** — only the status is recorded; any tax is the customer's or shop's process.
 7. **Cheque register** — cheque numbers, banks and bounces.
 8. **Credit checks and affordability policy** — the form shows installment-to-income but makes no decision.
-9. **Collections for harvest plans**: reminders and late fees still assume monthly timing.
+9. **Scheduled collections**: the reminders run is started by the shop (no cron yet), and installment rows are not yet generated from new contracts.
 10. **Solar warranties and service visits** are not tracked.
 11. **Urdu for the signed-in app** (the public demo is translated), multi-branch shops, and the assistant itself.
 
