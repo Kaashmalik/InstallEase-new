@@ -73,6 +73,7 @@ Each case below names where it is enforced and which test proves it. "Browser" p
 | Solar operations | Shop's own tariff, generation per kW and pump panel factor | `shop_solar_settings`; Settings → Financing → Solar sizing | Covered |
 | | Installation tracking: survey → installed → net metering applied/approved → handover | `solar_installations` + status log; staff page `/shop/installations`; customer sees progress and the shop's note in the portal | Covered |
 | Demo | Customer-facing walkthrough | Public `/demo`: category → product → plan → advance slider → tenure, animated quote, balance chart, paperwork and edge cases; runs the real engine on illustrative data | Covered |
+| | Urdu and sharing | Urdu toggle (right-to-left) on `/demo`; `/demo?lang=ur` opens in Urdu so shops can send the link on WhatsApp; linked from the sign-in page | Covered |
 | Assistant | Grounding data for a chat/voice agent | "Export for assistant (JSON)": product, plan, tenures, requirements, edge-case notes | Covered (no agent built) |
 
 ## Known gaps (not implemented)
@@ -89,7 +90,7 @@ These need product, finance or legal decisions first (see the [decision register
 8. **Credit checks and affordability policy** — the form shows installment-to-income but makes no decision.
 9. **Crop-cycle (harvest) installments** for tubewells — e.g. two payments a year — are not offered; plans are monthly.
 10. **Solar warranties and service visits** are not tracked.
-11. **Urdu translations**, multi-branch shops, and the assistant itself.
+11. **Urdu for the signed-in app** (the public demo is translated), multi-branch shops, and the assistant itself.
 
 ## External data sources
 

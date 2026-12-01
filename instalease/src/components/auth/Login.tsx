@@ -291,6 +291,13 @@ export default function Login() {
                 Sign up
               </a>
             </div>
+
+            <div className="text-center text-sm text-muted-foreground">
+              Shopping on installments?{' '}
+              <a href="/demo" className="text-primary hover:underline">
+                See how a plan works
+              </a>
+            </div>
           </form>
         </CardContent>
       </Card>

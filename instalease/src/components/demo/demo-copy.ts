@@ -1,0 +1,133 @@
+/**
+ * Interface copy for the public demo in English and Urdu. Product names, plan
+ * names, documents and product notes come from the shop's catalogue and stay
+ * as entered.
+ */
+
+export const DEMO_LANGS = ['en', 'ur'] as const;
+export type DemoLang = (typeof DEMO_LANGS)[number];
+
+export const parseDemoLang = (value: unknown): DemoLang => (value === 'ur' ? 'ur' : 'en');
+
+const en = {
+  switchTo: 'اردو',
+  switchLabel: 'اردو میں دیکھیں',
+  badge: 'Live demo · illustrative prices',
+  heroTitle: 'Any product on installments,',
+  heroAccent: 'quoted in seconds',
+  heroText: 'Phones, bikes, fridges, rooftop solar and solar tubewells — exact monthly qist, advance, markup and the paperwork the shop needs, before anyone signs.',
+  statFamilies: 'product families',
+  statMonths: 'months',
+  statExact: 'exact to the paisa',
+  step1: 'What would you like on installments?',
+  step2: 'Choose a product',
+  step3: 'Pick a plan, advance and tenure',
+  step4: 'Your installment plan',
+  categoryAria: 'Product category',
+  categories: {
+    mobile: ['Mobiles', 'Shop price lists, PTA checks'],
+    motorcycle: ['Motorcycles', 'Flat or bank-style markup, registration'],
+    appliance: ['Appliances', 'Dealer formula, high-value cheques'],
+    solar: ['Solar home', 'Bill-based sizing, net metering'],
+    tubewell: ['Solar tubewell', 'Pump HP, motor type, VFD'],
+  },
+  cash: 'cash',
+  bank: 'bank',
+  islamic: 'Islamic',
+  advance: 'Advance (down payment)',
+  minimum: (percent: number) => `Minimum ${percent}%`,
+  tenure: 'Tenure',
+  monthsShort: 'mo',
+  monthlyQist: 'Monthly qist',
+  times: (count: number) => `× ${count} months`,
+  plusLast: '+ last',
+  paidAtSigning: 'Paid at signing',
+  cashFinanced: 'Cash price financed',
+  markup: 'Markup',
+  cashPrice: 'Cash price',
+  dueAtSigning: 'Due at signing',
+  totalOnInstallments: 'Total on installments',
+  balanceAfter: 'Balance after each qist',
+  paidOff: 'Paid off',
+  bankNote: 'Bank plan: an estimate only. The partner bank approves and lends.',
+  cta: 'Shops: sign in to create this application',
+  shopAsks: 'What the shop will ask for',
+  guarantors: (n: number) => `${n} guarantor${n > 1 ? 's' : ''} with CNIC`,
+  cheques: (n: number, highValue: boolean) =>
+    `${n} post-dated cheque${n > 1 ? 's' : ''}${highValue ? ' (items above the high-value limit)' : ''}`,
+  ptaOnly: 'PTA-approved handset only',
+  oneTime: 'at signing (not financed).',
+  islamicNote: 'Islamic plan: the sale price is fixed when you sign.',
+  catalogueNote: '',
+  howTitle: 'How InstalEase works in the shop',
+  how: [
+    ['Quote', 'Every tenure and advance, exact to the paisa.'],
+    ['Verify', 'CNIC, guarantors, documents and cheques checked off.'],
+    ['Approve', 'Server and database re-check every term — no tampering.'],
+    ['Collect', 'Schedule, reminders and receipts for each qist.'],
+  ],
+  disclaimer: 'Demo shop with illustrative prices — not market quotes or an offer of credit. Final terms are confirmed by the shop after verification.',
+};
+
+export type DemoCopy = typeof en;
+
+const ur: DemoCopy = {
+  switchTo: 'English',
+  switchLabel: 'View in English',
+  badge: 'لائیو ڈیمو · مثالی قیمتیں',
+  heroTitle: 'ہر چیز قسطوں پر،',
+  heroAccent: 'سیکنڈوں میں حساب',
+  heroText: 'موبائل، موٹر سائیکل، فریج، سولر اور سولر ٹیوب ویل — دستخط سے پہلے ماہانہ قسط، ایڈوانس، منافع اور دکان کو درکار کاغذات بالکل درست۔',
+  statFamilies: 'اقسام کی مصنوعات',
+  statMonths: 'مہینے',
+  statExact: 'پیسے پیسے کا درست حساب',
+  step1: 'آپ قسطوں پر کیا لینا چاہتے ہیں؟',
+  step2: 'چیز منتخب کریں',
+  step3: 'پلان، ایڈوانس اور مدت منتخب کریں',
+  step4: 'آپ کا قسط پلان',
+  categoryAria: 'مصنوعات کی قسم',
+  categories: {
+    mobile: ['موبائل', 'دکان کی قیمتیں، PTA چیک'],
+    motorcycle: ['موٹر سائیکل', 'فلیٹ یا بینک طرز منافع، رجسٹریشن'],
+    appliance: ['گھریلو سامان', 'ڈیلر فارمولا، زیادہ مالیت پر چیک'],
+    solar: ['گھریلو سولر', 'بل کے حساب سے سائز، نیٹ میٹرنگ'],
+    tubewell: ['سولر ٹیوب ویل', 'پمپ HP، موٹر کی قسم، VFD'],
+  },
+  cash: 'نقد',
+  bank: 'بینک',
+  islamic: 'اسلامی',
+  advance: 'ایڈوانس (پیشگی ادائیگی)',
+  minimum: (percent) => `کم از کم ${percent}%`,
+  tenure: 'مدت',
+  monthsShort: 'ماہ',
+  monthlyQist: 'ماہانہ قسط',
+  times: (count) => `× ${count} مہینے`,
+  plusLast: '+ آخری',
+  paidAtSigning: 'دستخط پر ادائیگی',
+  cashFinanced: 'باقی نقد قیمت',
+  markup: 'منافع',
+  cashPrice: 'نقد قیمت',
+  dueAtSigning: 'دستخط پر واجب',
+  totalOnInstallments: 'قسطوں پر کل قیمت',
+  balanceAfter: 'ہر قسط کے بعد بقایا',
+  paidOff: 'مکمل ادائیگی',
+  bankNote: 'بینک پلان: صرف اندازہ۔ منظوری اور قرض پارٹنر بینک دیتا ہے۔',
+  cta: 'دکاندار: یہ درخواست بنانے کے لیے سائن ان کریں',
+  shopAsks: 'دکان یہ مانگے گی',
+  guarantors: (n) => `${n} ضامن، شناختی کارڈ کے ساتھ`,
+  cheques: (n, highValue) => `${n} پوسٹ ڈیٹڈ چیک${highValue ? ' (زیادہ مالیت کی چیز)' : ''}`,
+  ptaOnly: 'صرف PTA سے منظور شدہ موبائل',
+  oneTime: 'دستخط پر (قسطوں میں شامل نہیں)۔',
+  islamicNote: 'اسلامی پلان: فروخت کی قیمت دستخط کے وقت طے ہو جاتی ہے۔',
+  catalogueNote: 'مصنوعات کی تفصیل دکان کی فہرست کے مطابق انگریزی میں ہے۔',
+  howTitle: 'دکان میں InstalEase کیسے کام کرتا ہے',
+  how: [
+    ['حساب', 'ہر مدت اور ایڈوانس کا پیسے پیسے تک درست حساب۔'],
+    ['تصدیق', 'شناختی کارڈ، ضامن، کاغذات اور چیک کی جانچ۔'],
+    ['منظوری', 'سرور اور ڈیٹا بیس ہر شرط دوبارہ چیک کرتے ہیں۔'],
+    ['وصولی', 'ہر قسط کا شیڈول، یاد دہانی اور رسید۔'],
+  ],
+  disclaimer: 'ڈیمو دکان، مثالی قیمتیں — یہ مارکیٹ ریٹ یا قرض کی پیشکش نہیں۔ حتمی شرائط تصدیق کے بعد دکان طے کرے گی۔',
+};
+
+export const DEMO_COPY: Record<DemoLang, DemoCopy> = { en, ur };

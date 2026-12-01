@@ -57,4 +57,22 @@ describe('public installment demo', () => {
     const tenures = screen.getByText('Tenure').parentElement as HTMLElement;
     expect(within(tenures).getByRole('button', { name: /60 mo/ })).toBeTruthy();
   });
+
+  it('switches to Urdu, right-to-left, and keeps the shareable link', () => {
+    render(<InstallmentDemo />);
+    fireEvent.click(screen.getByRole('button', { name: 'اردو میں دیکھیں' }));
+    expect(screen.getByText('ماہانہ قسط')).toBeTruthy();
+    expect(screen.getByText('دکان یہ مانگے گی')).toBeTruthy();
+    expect(screen.getByText('صرف PTA سے منظور شدہ موبائل')).toBeTruthy();
+    expect(document.querySelector('[dir="rtl"][lang="ur"]')).toBeTruthy();
+    expect(window.location.search).toBe('?lang=ur');
+    fireEvent.click(screen.getByRole('button', { name: 'View in English' }));
+    expect(screen.getByText('Monthly qist')).toBeTruthy();
+    expect(window.location.search).toBe('');
+  });
+
+  it('opens in Urdu from the link', () => {
+    render(<InstallmentDemo initialLang="ur" />);
+    expect(screen.getByRole('tab', { name: /موبائل/, selected: true })).toBeTruthy();
+  });
 });
