@@ -669,7 +669,57 @@ SELECT pg_temp.expect_error('HV a high-value contract without the cheques is ref
           VALUES (%L, %L, %L, 145000, 29000, 116000, 0, 12000, 12, 145000, %L, 1)',
     :CUSTA2, :SHOPA, 'Front-load washer', 'b2000000-0000-4000-8000-0000000000a3'), '22023');
 
+-- Solar operations: shop sizing settings and installation tracking.
+DO $fx$ BEGIN
+  INSERT INTO public.contracts (contract_id, customer_id, shop_id, product_name, product_price, down_payment,
+    financed_amount, interest_rate, monthly_installment, total_months, total_amount, product_id)
+  VALUES ('ca000000-0000-4000-8000-0000000000c5', '0000000c-0000-4000-8000-000000000001',
+    '5a000000-0000-4000-8000-00000000000a', '5 kW hybrid', 820000, 273000, 547000, 0, 45600, 12,
+    820000, 'b1000000-0000-4000-8000-0000000000a4');
+EXCEPTION WHEN undefined_table OR undefined_column OR foreign_key_violation THEN NULL;  -- legacy schema
+END $fx$;
+
+SELECT pg_temp.act(:RA);
+SELECT pg_temp.expect_error('OPS sales rep cannot change sizing settings',
+  format('INSERT INTO public.shop_solar_settings (shop_id, tariff_per_unit) VALUES (%L, 60)', :SHOPA));
+SELECT pg_temp.expect_rows('OPS sales rep starts tracking a solar installation',
+  format('INSERT INTO public.solar_installations (contract_id, shop_id) VALUES (%L, %L)',
+    'ca000000-0000-4000-8000-0000000000c5', :SHOPB), 1);
+SELECT pg_temp.expect_value('OPS installation takes the contract''s shop, not the one sent',
+  'SELECT shop_id::text FROM public.solar_installations', '5a000000-0000-4000-8000-00000000000a');
+SELECT pg_temp.expect_error('OPS only solar contracts are tracked',
+  format('INSERT INTO public.solar_installations (contract_id) VALUES (%L)', :CONA), '22023');
+SELECT pg_temp.expect_error('OPS installed needs an installation date',
+  'UPDATE public.solar_installations SET status = ''installed''', '23514');
+SELECT pg_temp.expect_error('OPS dates must be in order',
+  'UPDATE public.solar_installations SET status = ''installed'', survey_date = ''2027-01-10'', installed_date = ''2027-01-05''', '23514');
+SELECT pg_temp.expect_rows('OPS sales rep records the survey',
+  'UPDATE public.solar_installations SET status = ''surveyed'', survey_date = ''2027-01-10'', customer_note = ''Installation team visits next week''', 1);
+SELECT pg_temp.expect_value('OPS every status change is logged',
+  'SELECT string_agg(to_status, '','' ORDER BY event_id) FROM public.solar_installation_events', 'survey_pending,surveyed');
+SELECT pg_temp.expect_rows('OPS cancelling closes the installation',
+  'UPDATE public.solar_installations SET status = ''cancelled''', 1);
+SELECT pg_temp.expect_error('OPS a closed installation cannot reopen',
+  'UPDATE public.solar_installations SET status = ''surveyed''', '22023');
+RESET ROLE;
+
+SELECT pg_temp.act(:OA);
+SELECT pg_temp.expect_rows('OPS owner sets the shop tariff and generation',
+  format('INSERT INTO public.shop_solar_settings (shop_id, tariff_per_unit, units_per_kw_month, pump_oversize) VALUES (%L, 62.5, 110, 1.4)', :SHOPA), 1);
+SELECT pg_temp.expect_error('OPS settings are range-checked',
+  format('UPDATE public.shop_solar_settings SET units_per_kw_month = 5 WHERE shop_id = %L', :SHOPA), '23514');
+RESET ROLE;
+
+SELECT pg_temp.act(:OB);
+SELECT pg_temp.expect_value('OPS other shops see no installations',
+  'SELECT count(*) FROM public.solar_installations', '0');
+SELECT pg_temp.expect_value('OPS other shops see no sizing settings',
+  'SELECT count(*) FROM public.shop_solar_settings', '0');
+RESET ROLE;
+
 SELECT pg_temp.act(:CU);
+SELECT pg_temp.expect_value('OPS customers cannot read the status log',
+  'SELECT count(*) FROM public.solar_installation_events', '0');
 SELECT pg_temp.expect_value('FIN customers cannot read shop pricing',
   'SELECT count(*) FROM public.financing_plans', '0');
 RESET ROLE;

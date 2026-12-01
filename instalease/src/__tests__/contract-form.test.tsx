@@ -37,6 +37,10 @@ jest.mock('@/hooks/use-financing', () => ({
     '@/lib/domain/demo-scenarios').DEMO_PRICE_LIST }),
   useCreateApplication: () => ({ mutateAsync: (data: unknown) => mockCreate(data), isPending: false }),
 }));
+jest.mock('@/hooks/use-solar-operations', () => ({
+  DEFAULT_SOLAR_SETTINGS: { tariffPerUnit: 55, unitsPerKwMonth: 120, pumpOversize: 1.3, custom: false },
+  useSolarSettings: () => ({ data: undefined }),
+}));
 const mockCreate = jest.fn<(data: unknown) => Promise<unknown>>().mockResolvedValue({ contractId: 'c1' });
 
 const originalScrollIntoView = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');

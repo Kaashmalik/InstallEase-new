@@ -18,6 +18,7 @@ const roleRoutes: ReadonlyArray<{ path: string; roles: readonly UserRole[] }> = 
   { path: '/admin', roles: ['admin', 'super_admin'] },
   { path: '/shop/settings', roles: ['shop_owner', 'admin', 'super_admin'] },
   { path: '/portal/customer', roles: ['customer'] },
+  { path: '/shop/installations', roles: ['sales_rep', 'credit_manager', 'shop_owner', 'admin', 'super_admin'] },
   { path: '/applications/staff', roles: ['sales_rep', 'credit_manager', 'shop_owner', 'admin', 'super_admin'] },
 ];
 

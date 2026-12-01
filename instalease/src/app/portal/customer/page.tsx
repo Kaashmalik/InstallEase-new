@@ -13,6 +13,7 @@ import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/store/auth-store';
 import { usePortalData } from '@/hooks/use-portal';
+import { MyInstallationsCard } from '@/components/solar/MyInstallationsCard';
 import {
   installmentOutstanding,
   isOpenInstallment,
@@ -154,6 +155,8 @@ export default function CustomerPortalPage() {
                   </CardContent>
                 </Card>
               </div>
+
+              <MyInstallationsCard />
 
               {/* Upcoming Installments */}
               <Card>

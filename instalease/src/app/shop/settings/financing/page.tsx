@@ -52,6 +52,7 @@ import {
 } from '@/lib/domain/solar';
 import { APPLIANCE_TYPE_LABELS, APPLIANCE_TYPES, parseApplianceAttributes } from '@/lib/domain/appliances';
 import { productSpecs } from '@/lib/domain/product-specs';
+import { SolarSettingsCard } from '@/components/solar/SolarSettingsCard';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -99,6 +100,7 @@ export default function FinancingSettingsPage() {
       <ProductsCard products={products} canManage={canManage} onSave={run} />
       <PriceListCard products={products} prices={prices} canManage={canManage} onSave={run} />
       <PlansCard plans={plans} canManage={canManage} onSave={run} />
+      <SolarSettingsCard canManage={canManage} />
       <ImportExportCard products={products} plans={plans} prices={prices} canManage={canManage} />
     </div>
   );

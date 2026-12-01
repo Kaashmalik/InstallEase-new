@@ -56,6 +56,7 @@ import {
   type SolarSite,
 } from '@/lib/domain/solar';
 import { SolarSizing } from '@/components/contracts/SolarSizing';
+import { DEFAULT_SOLAR_SETTINGS, useSolarSettings } from '@/hooks/use-solar-operations';
 import { productSpecs } from '@/lib/domain/product-specs';
 import { financingTermsApproved } from '@/lib/feature-flags';
 import { Button } from '@/components/ui/button';
@@ -106,6 +107,7 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
   const { data: guarantors } = useGuarantors(customerId || null);
   const { data: products = [] } = useProducts();
   const { data: plans = [] } = useFinancingPlans();
+  const { data: solarSettings = DEFAULT_SOLAR_SETTINGS } = useSolarSettings();
   const { data: prices = [] } = usePriceList();
   const createApplication = useCreateApplication();
 
@@ -139,7 +141,7 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
   const tubewell = !!solarSpecs && isTubewell(solarSpecs);
   const siteKnown = !!solarSpecs && solarSiteComplete(solarSpecs, site);
   const solarCheck = solarSpecs && plan
-    ? solarSiteNotes(solarSpecs, site, { bankFinanced: plan.financed_by === 'partner_bank' })
+    ? solarSiteNotes(solarSpecs, site, { bankFinanced: plan.financed_by === 'partner_bank', pumpOversize: solarSettings.pumpOversize })
     : null;
   const partnerBank = !!plan && !canCreateApplication(plan);
 
@@ -225,6 +227,7 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
       {/* 2. Product and plan */}
       <SolarSizing
         products={activeProducts}
+        settings={solarSettings}
         onSelect={(id) => { setProductId(id); setPlanId(''); setMonths(null); setSubmitError(null); }}
       />
       <div className="grid gap-4 md:grid-cols-2">

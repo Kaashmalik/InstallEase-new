@@ -87,3 +87,7 @@ Adds the `solar` category, validated `products.attributes` (solar products must 
 ## `20261202150000_tubewell_appliances.sql`
 
 Solar tubewell specs (`attributes.application = 'tubewell'` with pump HP, motor type and AC/DC supply), optional appliance types, and the plan high-value rule (`high_value_amount`, `high_value_cheques`, included in plan versioning). A contract trigger refuses high-value items without the required post-dated cheques, covering the existing RPC. Verified locally: suite 132/132 after migrations; demo seed loads twice without error.
+
+## `20261202160000_solar_operations.sql`
+
+`shop_solar_settings` (per-shop tariff, units per kW per month and tubewell panel factor; staff read, owners write) and `solar_installations` with a status log (`solar_installation_events`). Status needs its date, dates must be in order, closed installations never reopen, and the shop is taken from the contract. Staff read/update their shop's installations; linked customers read their own; the log is staff-only. Verified locally: suite 147/147 after migrations.

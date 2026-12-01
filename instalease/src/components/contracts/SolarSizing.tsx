@@ -20,6 +20,7 @@ import {
   parseSolarAttributes,
   tubewellPanelKw,
   TUBEWELL_OVERSIZE,
+  type SizingAssumptions,
   type SolarAttributes,
 } from '@/lib/domain/solar';
 import { Button } from '@/components/ui/button';
@@ -29,9 +30,11 @@ import { Label } from '@/components/ui/label';
 type Mode = 'bill' | 'units' | 'pump';
 type Row = { product: Product; specs: SolarAttributes };
 
-export function SolarSizing({ products, onSelect }: {
+export function SolarSizing({ products, onSelect, settings = { ...DEFAULT_SIZING, pumpOversize: TUBEWELL_OVERSIZE } }: {
   products: readonly Product[];
   onSelect: (productId: string) => void;
+  /** The shop's own assumptions; defaults when it has not set them. */
+  settings?: SizingAssumptions & { pumpOversize: number };
 }) {
   const [mode, setMode] = useState<Mode>('bill');
   const [value, setValue] = useState('');
@@ -58,7 +61,7 @@ export function SolarSizing({ products, onSelect }: {
     const hp = Number(value);
     if (!(hp > 0 && hp <= 200)) invalid = true;
     else {
-      summary = `A ${hp} HP pump needs about ${tubewellPanelKw(hp)} kW of panels.`;
+      summary = `A ${hp} HP pump needs about ${tubewellPanelKw(hp, settings.pumpOversize)} kW of panels.`;
       const fitting = pumps.filter((row) => pumpHp(row) >= hp).sort((a, b) => pumpHp(a) - pumpHp(b));
       matches = fitting.filter((row) => pumpHp(row) === pumpHp(fitting[0] ?? row));
     }
@@ -68,6 +71,7 @@ export function SolarSizing({ products, onSelect }: {
         ? { monthlyBill: parsePkr(value) ?? 0 }
         : { monthlyUnits: /^\d{1,6}$/.test(value) ? Number(value) : undefined },
       rooftop.map((row) => row.specs.system_size_kw),
+      settings,
     );
     if (!estimate) invalid = true;
     else {
@@ -126,8 +130,8 @@ export function SolarSizing({ products, onSelect }: {
       {invalid && <p className="text-sm text-destructive">Enter a positive amount.</p>}
       <p className="text-xs text-muted-foreground">
         {activeMode === 'pump'
-          ? `Assumes panels of about ${TUBEWELL_OVERSIZE}× the pump's kW (1 HP = 0.746 kW); the installer confirms bore depth, head and water level.`
-          : `Estimate assumes Rs ${DEFAULT_SIZING.tariffPerUnit} per unit and ${DEFAULT_SIZING.unitsPerKwMonth} units per kW per month; a site survey confirms the size, roof space and shading.`}
+          ? `Assumes panels of about ${settings.pumpOversize}× the pump's kW (1 HP = 0.746 kW); the installer confirms bore depth, head and water level.`
+          : `Estimate assumes Rs ${settings.tariffPerUnit} per unit and ${settings.unitsPerKwMonth} units per kW per month; a site survey confirms the size, roof space and shading.`}
       </p>
     </fieldset>
   );

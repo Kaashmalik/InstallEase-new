@@ -448,6 +448,9 @@ export default function DashboardPage() {
                     <Button className="w-full" variant="outline" asChild>
                       <a href="/applications">Create Application</a>
                     </Button>
+                    <Button className="w-full" variant="outline" asChild>
+                      <a href="/shop/installations">Solar Installations</a>
+                    </Button>
                     {isShopOwner && (
                       <>
                         <Button className="w-full" variant="outline" asChild>

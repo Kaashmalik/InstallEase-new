@@ -214,7 +214,7 @@ export interface SolarNotes {
 export function solarSiteNotes(
   specs: SolarAttributes,
   site: SolarSite,
-  options: { bankFinanced?: boolean } = {},
+  options: { bankFinanced?: boolean; pumpOversize?: number } = {},
 ): SolarNotes {
   const blockers: string[] = [];
   const notes: string[] = [];
@@ -225,7 +225,7 @@ export function solarSiteNotes(
       blockers.push('An AC pump motor needs a VFD (solar pump inverter) to run on panels; add one to the system first.');
     }
     if (specs.system_size_kw < tubewellPanelKw(pump.pump_hp, 1.1)) {
-      notes.push(`Panels (${specs.system_size_kw} kW) look small for a ${pump.pump_hp} HP pump; about ${tubewellPanelKw(pump.pump_hp)} kW is typical.`);
+      notes.push(`Panels (${specs.system_size_kw} kW) look small for a ${pump.pump_hp} HP pump; about ${tubewellPanelKw(pump.pump_hp, options.pumpOversize)} kW is typical.`);
     }
     notes.push('Pumps on solar only in daylight; output drops on cloudy days and winter mornings.');
     if (pump.motor_type !== 'monoblock') {
