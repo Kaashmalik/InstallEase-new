@@ -103,3 +103,7 @@ Private `handover-videos` bucket (50 MB, WebM/MP4/MOV; staff of the shop in the 
 ## `20261202190000_harvest_collections.sql`
 
 `notification_settings` gains `late_fee_grace_days` and a harvest schedule (`harvest_reminder_days_before` default 30/7/1, `harvest_reminder_days_after` 7/15/30, `harvest_grace_days` 15), range-checked. `apply_late_fees(shop)` (owners, credit managers, admins) marks open installments past due as overdue and applies `late_fee_percentage` once per installment after the grace for that contract's interval; it never re-applies a fee recorded in `late_fees` (including waived ones) and logs each fee there. Verified locally: suite 176/176 after migrations.
+
+## `20261202200000_installment_schedule.sql`
+
+When a financed contract (`plan_id` set) becomes `active`, `contracts_generate_schedule` inserts its installments from the verified terms (`total_months` payments, `final_installment` last, from `first_due_date` every `payment_interval_months` months; `app_schedule_date` matches the engine's month-end rule) unless rows already exist. `contracts_terms_fixed` blocks changes to the verified terms of financed contracts; status and signature fields stay editable. Verified locally: suite 185/185 after migrations.

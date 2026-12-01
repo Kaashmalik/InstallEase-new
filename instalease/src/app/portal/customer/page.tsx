@@ -289,7 +289,9 @@ export default function CustomerPortalPage() {
                           </div>
                           <div className="mt-2 grid grid-cols-2 gap-4 text-sm">
                             <div>
-                              <span className="text-gray-500">Monthly Payment:</span>{' '}
+                              <span className="text-gray-500">
+                                {contract.payment_interval_months === 6 ? 'Every 6 months (after harvest):' : 'Monthly Payment:'}
+                              </span>{' '}
                               <span className="font-medium">
                                 PKR {Number(contract.monthly_installment).toLocaleString('en-PK', { minimumFractionDigits: 2 })}
                               </span>

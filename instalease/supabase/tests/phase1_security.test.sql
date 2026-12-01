@@ -782,6 +782,45 @@ SELECT pg_temp.expect_error('VID other shops cannot upload into shop A''s folder
     'handover-videos', '5a000000-0000-4000-8000-00000000000a/handover/rogue.webm'));
 RESET ROLE;
 
+-- Installment schedule created at handover; contract terms fixed.
+SELECT pg_temp.expect_value('SCHED month-end first due dates stay at month end',
+  'SELECT public.app_schedule_date(''2027-01-31'', 1, 1) || '','' || public.app_schedule_date(''2027-01-31'', 2, 1)
+     || '','' || public.app_schedule_date(''2027-08-31'', 1, 6) || '','' || public.app_schedule_date(''2027-01-30'', 1, 1)',
+  '2027-02-28,2027-03-31,2028-02-29,2027-02-28');
+SELECT pg_temp.expect_value('SCHED handover created the monthly schedule (6 payments, remainder last)',
+  'SELECT count(*) || ''/'' || sum(amount_due) || ''/'' || min(due_date) || ''/'' || max(due_date) || ''/''
+     || (SELECT amount_due FROM public.installments i2 JOIN public.contracts c2 USING (contract_id)
+         WHERE c2.application_key = ''d0000000-0000-4000-8000-000000000001'' AND i2.installment_number = 6)
+   FROM public.installments i JOIN public.contracts c USING (contract_id)
+   WHERE c.application_key = ''d0000000-0000-4000-8000-000000000001''',
+  '6/35000.00/2099-01-10/2099-06-10/5835.00');
+
+SELECT pg_temp.act(:RA);
+SELECT pg_temp.expect_rows('SCHED customer statement recorded for the harvest contract',
+  'INSERT INTO public.contract_videos (contract_id, speaker, storage_path, content_type, duration_seconds)
+   SELECT contract_id, ''customer'', ''5a000000-0000-4000-8000-00000000000a/handover/h.webm'', ''video/webm'', 70
+   FROM public.contracts WHERE application_key = ''d0000000-0000-4000-8000-000000000009''', 1);
+RESET ROLE;
+
+SELECT pg_temp.act(:CMA);
+SELECT pg_temp.expect_rows('SCHED harvest contract handed over',
+  format('UPDATE public.contracts SET contract_status = %L WHERE application_key = %L', 'active', 'd0000000-0000-4000-8000-000000000009'), 1);
+SELECT pg_temp.expect_value('SCHED harvest schedule: 4 payments, 6 months apart',
+  'SELECT string_agg(due_date || '':'' || amount_due, '','' ORDER BY installment_number)
+   FROM public.installments i JOIN public.contracts c USING (contract_id)
+   WHERE c.application_key = ''d0000000-0000-4000-8000-000000000009''',
+  '2099-01-10:212400.00,2099-07-10:212400.00,2100-01-10:212400.00,2100-07-10:212320.00');
+SELECT pg_temp.expect_error('SCHED financed contract terms cannot be changed',
+  format('UPDATE public.contracts SET monthly_installment = 1 WHERE application_key = %L', 'd0000000-0000-4000-8000-000000000001'), '22023');
+SELECT pg_temp.expect_rows('SCHED status can still change',
+  format('UPDATE public.contracts SET contract_status = %L WHERE application_key = %L', 'defaulted', 'd0000000-0000-4000-8000-000000000009'), 1);
+SELECT pg_temp.expect_rows('SCHED status change back does not duplicate the schedule',
+  format('UPDATE public.contracts SET contract_status = %L WHERE application_key = %L', 'active', 'd0000000-0000-4000-8000-000000000009'), 1);
+SELECT pg_temp.expect_value('SCHED still 4 installments',
+  'SELECT count(*) FROM public.installments i JOIN public.contracts c USING (contract_id)
+   WHERE c.application_key = ''d0000000-0000-4000-8000-000000000009''', '4');
+RESET ROLE;
+
 -- Collections: overdue marking and late fees, monthly vs harvest grace.
 DO $fx$
 DECLARE
@@ -794,12 +833,12 @@ BEGIN
   UPDATE public.notification_settings SET auto_late_fee = true, late_fee_percentage = 5
   WHERE shop_id = '5a000000-0000-4000-8000-00000000000a';
   INSERT INTO public.installments (installment_id, contract_id, shop_id, installment_number, due_date, amount_due, payment_status) VALUES
-    ('e1000000-0000-4000-8000-0000000000a1', v_monthly, '5a000000-0000-4000-8000-00000000000a', 1, v_today - 10, 5833, 'pending'),
-    ('e1000000-0000-4000-8000-0000000000a2', v_monthly, '5a000000-0000-4000-8000-00000000000a', 2, v_today - 2, 5833, 'pending'),
-    ('e1000000-0000-4000-8000-0000000000a3', v_monthly, '5a000000-0000-4000-8000-00000000000a', 3, v_today + 5, 5833, 'pending'),
-    ('e1000000-0000-4000-8000-0000000000a4', v_monthly, '5a000000-0000-4000-8000-00000000000a', 4, v_today - 30, 5833, 'partial'),
-    ('e1000000-0000-4000-8000-0000000000b1', v_harvest, '5a000000-0000-4000-8000-00000000000a', 1, v_today - 10, 212400, 'pending'),
-    ('e1000000-0000-4000-8000-0000000000b2', v_harvest, '5a000000-0000-4000-8000-00000000000a', 2, v_today - 20, 212400, 'pending');
+    ('e1000000-0000-4000-8000-0000000000a1', v_monthly, '5a000000-0000-4000-8000-00000000000a', 101, v_today - 10, 5833, 'pending'),
+    ('e1000000-0000-4000-8000-0000000000a2', v_monthly, '5a000000-0000-4000-8000-00000000000a', 102, v_today - 2, 5833, 'pending'),
+    ('e1000000-0000-4000-8000-0000000000a3', v_monthly, '5a000000-0000-4000-8000-00000000000a', 103, v_today + 5, 5833, 'pending'),
+    ('e1000000-0000-4000-8000-0000000000a4', v_monthly, '5a000000-0000-4000-8000-00000000000a', 104, v_today - 30, 5833, 'partial'),
+    ('e1000000-0000-4000-8000-0000000000b1', v_harvest, '5a000000-0000-4000-8000-00000000000a', 101, v_today - 10, 212400, 'pending'),
+    ('e1000000-0000-4000-8000-0000000000b2', v_harvest, '5a000000-0000-4000-8000-00000000000a', 102, v_today - 20, 212400, 'pending');
   -- A fee that staff already waived must not come back.
   INSERT INTO public.late_fees (installment_id, shop_id, fee_amount, fee_percentage, days_overdue, waived)
   VALUES ('e1000000-0000-4000-8000-0000000000a4', '5a000000-0000-4000-8000-00000000000a', 291.65, 5, 25, true);
@@ -822,11 +861,11 @@ SELECT pg_temp.expect_value('COLL marks 5 overdue, charges 2 fees after the grac
 SELECT pg_temp.expect_value('COLL monthly: 5% fee after 3 days; within grace and not yet due: none',
   'SELECT string_agg(installment_number || '':'' || payment_status || '':'' || coalesce(late_fee, 0), '','' ORDER BY installment_number)
    FROM public.installments WHERE installment_id::text LIKE ''e1000000-%-0000000000a%''',
-  '1:overdue:291.65,2:overdue:0.00,3:pending:0.00,4:overdue:0.00');
+  '101:overdue:291.65,102:overdue:0.00,103:pending:0.00,104:overdue:0.00');
 SELECT pg_temp.expect_value('COLL harvest: no fee within 15 days, 5% after',
   'SELECT string_agg(installment_number || '':'' || coalesce(late_fee, 0), '','' ORDER BY installment_number)
    FROM public.installments WHERE installment_id::text LIKE ''e1000000-%-0000000000b%''',
-  '1:0.00,2:10620.00');
+  '101:0.00,102:10620.00');
 SELECT pg_temp.expect_value('COLL running again changes nothing',
   format('SELECT marked_overdue || ''/'' || fees_applied FROM public.apply_late_fees(%L)', :SHOPA), '0/0');
 SELECT pg_temp.expect_value('COLL every fee is logged',

@@ -111,13 +111,13 @@ export default function StaffApplicationsPage() {
                           </div>
                           <div className="mt-2 grid grid-cols-2 gap-4 text-sm">
                             <div>
-                              <span className="text-gray-500">Monthly:</span>{' '}
+                              <span className="text-gray-500">{contract.payment_interval_months === 6 ? 'Every 6 months:' : 'Monthly:'}</span>{' '}
                               <span className="font-medium">
                                 PKR {Number(contract.monthly_installment).toLocaleString('en-PK', { minimumFractionDigits: 2 })}
                               </span>
                             </div>
                             <div>
-                              <span className="text-gray-500">Months:</span>{' '}
+                              <span className="text-gray-500">{contract.payment_interval_months === 6 ? 'Payments:' : 'Months:'}</span>{' '}
                               <span className="font-medium">{contract.total_months}</span>
                             </div>
                           </div>

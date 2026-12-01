@@ -164,6 +164,9 @@ export default function ApplicationsPage() {
                       </TableCell>
                       <TableCell>
                         PKR {contract.monthly_installment.toLocaleString()}
+                        {contract.payment_interval_months === 6 && (
+                          <span className="block text-xs text-muted-foreground">every 6 months (harvest)</span>
+                        )}
                       </TableCell>
                       <TableCell>
                         <Badge className={getStatusColor(contract.contract_status)}>
