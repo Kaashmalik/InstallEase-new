@@ -747,6 +747,41 @@ SELECT pg_temp.expect_value('HARV changing the interval bumps the plan version',
   format('SELECT version::text FROM public.financing_plans WHERE plan_id = %L', 'b2000000-0000-4000-8000-0000000000a6'), '2');
 RESET ROLE;
 
+-- Handover video statements (customer required, guarantor optional).
+SELECT pg_temp.expect_value('VID handover video bucket is private',
+  'SELECT public::text FROM storage.buckets WHERE id = ''handover-videos''', 'false');
+SELECT pg_temp.act(:RA);
+SELECT pg_temp.expect_error('VID video must be in the contract''s shop folder',
+  'INSERT INTO public.contract_videos (contract_id, speaker, guarantor_id, storage_path, content_type, duration_seconds) SELECT contract_id, ' || format('%L, NULL, %L, %L, 75 FROM public.contracts WHERE application_key = ''d0000000-0000-4000-8000-000000000001''', 'customer', '5b000000-0000-4000-8000-00000000000b/handover/x.webm', 'video/webm'), '22023');
+SELECT pg_temp.expect_error('VID statement must be at least 30 seconds',
+  'INSERT INTO public.contract_videos (contract_id, speaker, guarantor_id, storage_path, content_type, duration_seconds) SELECT contract_id, ' || format('%L, NULL, %L, %L, 10 FROM public.contracts WHERE application_key = ''d0000000-0000-4000-8000-000000000001''', 'customer', '5a000000-0000-4000-8000-00000000000a/handover/short.webm', 'video/webm'), '23514');
+SELECT pg_temp.expect_error('VID guarantor must be on the contract',
+  'INSERT INTO public.contract_videos (contract_id, speaker, guarantor_id, storage_path, content_type, duration_seconds) SELECT contract_id, ' || format('%L, %L, %L, %L, 60 FROM public.contracts WHERE application_key = ''d0000000-0000-4000-8000-000000000001''', 'guarantor', 'b3000000-0000-4000-8000-0000000000a2', '5a000000-0000-4000-8000-00000000000a/handover/g2.webm', 'video/webm'), '22023');
+SELECT pg_temp.expect_rows('VID sales rep records the customer statement',
+  'INSERT INTO public.contract_videos (contract_id, speaker, guarantor_id, storage_path, content_type, duration_seconds) SELECT contract_id, ' || format('%L, NULL, %L, %L, 95 FROM public.contracts WHERE application_key = ''d0000000-0000-4000-8000-000000000001''', 'customer', '5a000000-0000-4000-8000-00000000000a/handover/c.webm', 'video/webm'), 1);
+SELECT pg_temp.expect_rows('VID sales rep records the guarantor statement',
+  'INSERT INTO public.contract_videos (contract_id, speaker, guarantor_id, storage_path, content_type, duration_seconds) SELECT contract_id, ' || format('%L, %L, %L, %L, 60 FROM public.contracts WHERE application_key = ''d0000000-0000-4000-8000-000000000001''', 'guarantor', 'b3000000-0000-4000-8000-0000000000a1', '5a000000-0000-4000-8000-00000000000a/handover/g.mp4', 'video/mp4'), 1);
+SELECT pg_temp.expect_error('VID statements cannot be edited',
+  'UPDATE public.contract_videos SET duration_seconds = 31');
+SELECT pg_temp.expect_error('VID statements cannot be deleted',
+  'DELETE FROM public.contract_videos');
+RESET ROLE;
+
+SELECT pg_temp.act(:CMA);
+SELECT pg_temp.expect_error('VID no handover without the customer''s statement',
+  format('UPDATE public.contracts SET contract_status = %L WHERE application_key = %L', 'active', 'd0000000-0000-4000-8000-000000000009'), '22023');
+SELECT pg_temp.expect_rows('VID credit manager hands over once the statement is on file',
+  format('UPDATE public.contracts SET contract_status = %L WHERE application_key = %L', 'active', 'd0000000-0000-4000-8000-000000000001'), 1);
+RESET ROLE;
+
+SELECT pg_temp.act(:OB);
+SELECT pg_temp.expect_value('VID other shops see no statements',
+  'SELECT count(*) FROM public.contract_videos', '0');
+SELECT pg_temp.expect_error('VID other shops cannot upload into shop A''s folder',
+  format('INSERT INTO storage.objects (id, bucket_id, name) VALUES (gen_random_uuid(), %L, %L)',
+    'handover-videos', '5a000000-0000-4000-8000-00000000000a/handover/rogue.webm'));
+RESET ROLE;
+
 SELECT pg_temp.act(:OB);
 SELECT pg_temp.expect_value('OPS other shops see no installations',
   'SELECT count(*) FROM public.solar_installations', '0');

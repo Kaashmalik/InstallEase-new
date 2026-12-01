@@ -9,12 +9,13 @@
  * Paths start with a tenant folder that storage policies check:
  *   customer-documents / guarantor-signatures → `{shopId}/…`
  *   payment-slips                             → `{userId}/…`
+ *   handover-videos                           → `{shopId}/handover/…`
  */
 
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase/client';
 
-export type PrivateBucket = 'customer-documents' | 'guarantor-signatures' | 'payment-slips';
+export type PrivateBucket = 'customer-documents' | 'guarantor-signatures' | 'payment-slips' | 'handover-videos';
 
 /** Signed URLs are for immediate viewing only. */
 export const SIGNED_URL_TTL_SECONDS = 300;
@@ -24,6 +25,9 @@ const EXTENSION_BY_TYPE: Record<string, string> = {
   'image/png': 'png',
   'image/webp': 'webp',
   'application/pdf': 'pdf',
+  'video/webm': 'webm',
+  'video/mp4': 'mp4',
+  'video/quicktime': 'mov',
 };
 
 /** Allowed MIME types per bucket; mirrors the bucket configuration. */
@@ -31,6 +35,7 @@ export const ALLOWED_TYPES: Record<PrivateBucket, readonly string[]> = {
   'customer-documents': ['image/jpeg', 'image/png', 'image/webp'],
   'guarantor-signatures': ['image/png'],
   'payment-slips': ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
+  'handover-videos': ['video/webm', 'video/mp4', 'video/quicktime'],
 };
 
 export class DocumentTypeError extends Error {

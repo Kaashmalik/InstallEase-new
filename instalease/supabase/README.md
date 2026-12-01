@@ -95,3 +95,7 @@ Solar tubewell specs (`attributes.application = 'tubewell'` with pump HP, motor 
 ## `20261202170000_harvest_installments.sql`
 
 `financing_plans.payment_interval_months` (1 or 6) and `contracts.payment_interval_months`. Harvest plans list the number of payments in `allowed_months`, may not use reducing-balance or price-list pricing, and charge `flat_monthly_percent` for every month of the term (rate × payments × 6). `create_contract_application` is redefined to re-derive that charge and record the interval; the interval is part of the plan version. Verified locally: suite 155/155 after migrations; demo seed loads twice (11 plans).
+
+## `20261202180000_handover_videos.sql`
+
+Private `handover-videos` bucket (50 MB, WebM/MP4/MOV; staff of the shop in the first path segment may read and upload, nobody may update or delete through the API) and insert-only `contract_videos` (customer or guarantor statement, 30–150 seconds). The shop is taken from the contract, the object must be in that shop's folder, and a guarantor must be on the contract. A financed contract (`plan_id` set) cannot move to `active` until the customer's statement exists. Verified locally: suite 167/167 after migrations.

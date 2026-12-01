@@ -9,9 +9,10 @@
 'use client';
 
 import { useState } from 'react';
-import { useContracts, useUpdateContractStatus } from '@/hooks/use-contracts';
+import { useContracts, useUpdateContractStatus, type Contract } from '@/hooks/use-contracts';
 import { financingTermsApproved } from '@/lib/feature-flags';
 import { ContractApplicationForm } from '@/components/contracts/ContractApplicationForm';
+import { HandoverDialog } from '@/components/contracts/HandoverDialog';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -31,7 +32,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
-import { Plus, FileText, Check, X } from 'lucide-react';
+import { Plus, FileText, Check, X, PackageCheck } from 'lucide-react';
 import { useAuthStore } from '@/store/auth-store';
 
 /**
@@ -41,7 +42,9 @@ import { useAuthStore } from '@/store/auth-store';
  */
 export default function ApplicationsPage() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [handover, setHandover] = useState<Contract | null>(null);
   const { profile } = useAuthStore();
+  const canConfirmHandover = ['shop_owner', 'credit_manager', 'admin'].includes(profile?.role ?? '');
 
   const { data: contracts, isLoading } = useContracts();
   const updateContractStatus = useUpdateContractStatus();
@@ -194,6 +197,16 @@ export default function ApplicationsPage() {
                                 </Button>
                               </>
                             )}
+                          {contract.contract_status === 'approved' && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setHandover(contract)}
+                              title="Record the video statement and hand over the product"
+                            >
+                              <PackageCheck className="mr-1 h-4 w-4" /> Hand over
+                            </Button>
+                          )}
                           {contract.contract_pdf_url && (
                             <Button variant="ghost" size="sm" asChild>
                               <a
@@ -219,7 +232,9 @@ export default function ApplicationsPage() {
           )}
         </CardContent>
       </Card>
+      {handover && (
+        <HandoverDialog contract={handover} canConfirm={canConfirmHandover} onClose={() => setHandover(null)} />
+      )}
     </div>
   );
 }
-

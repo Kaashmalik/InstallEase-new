@@ -30,6 +30,11 @@ export interface Contract {
   signed_at: string | null;
   created_at: string;
   updated_at: string;
+  /** Financed through a plan (handover needs the customer's video statement). */
+  plan_id?: string | null;
+  /** 1 = monthly, 6 = harvest plan. */
+  payment_interval_months?: number;
+  first_due_date?: string | null;
 }
 
 /**
