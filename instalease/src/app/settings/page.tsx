@@ -392,7 +392,7 @@ export default function SettingsPage() {
               <CardHeader>
                 <CardTitle>Appearance Settings</CardTitle>
                 <CardDescription>
-                  Customize how InstalEase looks for you
+                  Customize how QistPay looks for you
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-6">

@@ -38,10 +38,10 @@ export default function Home() {
       <div className="text-center flex-1 flex items-center justify-center">
         <div className="space-y-4">
           <div className="w-16 h-16 mx-auto rounded-xl bg-gradient-to-br from-purple-600 to-blue-500 flex items-center justify-center animate-pulse">
-            <span className="text-white text-2xl font-bold">M</span>
+            <span className="text-white text-2xl font-bold">Q</span>
           </div>
-          <div className="text-lg font-medium text-gray-700">Loading InstalEase...</div>
-          <div className="text-sm text-gray-500">Please wait</div>
+          <div className="text-lg font-medium text-gray-700">Loading QistPay...</div>
+          <div className="text-sm text-gray-500">by MTK Codex</div>
         </div>
       </div>
       <Footer variant="minimal" />

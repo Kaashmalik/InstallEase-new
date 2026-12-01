@@ -17,7 +17,7 @@ export default function SupportPage() {
                 <span className="text-white text-sm font-bold">M</span>
               </div>
               <span className="text-xl font-bold bg-gradient-to-r from-purple-600 to-blue-500 bg-clip-text text-transparent">
-                InstalEase
+                QistPay
               </span>
             </Link>
             <Link href="/dashboard">

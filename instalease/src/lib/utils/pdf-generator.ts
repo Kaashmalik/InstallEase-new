@@ -117,7 +117,7 @@ class PdfGenerator {
   }
   
   drawFooter() {
-    this.page.drawText(`Generated on ${new Date().toLocaleDateString()} by InstalEase`, {
+    this.page.drawText(`Generated on ${new Date().toLocaleDateString()} by QistPay (MTK Codex)`, {
       x: this.margin,
       y: 30,
       size: 8,

@@ -74,10 +74,10 @@ export function Footer({ variant = 'default', className = '' }: FooterProps) {
             <div className="flex items-center gap-3">
               <div className="flex items-center gap-1.5">
                 <div className="w-6 h-6 rounded-md bg-gradient-to-br from-purple-600 to-blue-500 flex items-center justify-center">
-                  <span className="text-white text-xs font-bold">M</span>
+                  <span className="text-white text-xs font-bold">Q</span>
                 </div>
                 <span className="text-sm font-semibold bg-gradient-to-r from-purple-600 to-blue-500 bg-clip-text text-transparent">
-                  InstalEase
+                  QistPay
                 </span>
               </div>
               <span className="text-gray-300 dark:text-gray-600 hidden sm:inline">|</span>
@@ -135,7 +135,7 @@ export function Footer({ variant = 'default', className = '' }: FooterProps) {
               <span>🔐</span>
               <span>Admin Panel</span>
               <span className="text-gray-300 dark:text-gray-600">|</span>
-              <span>InstalEase v2.0</span>
+              <span>QistPay v2.0</span>
             </div>
             <p className="text-xs text-gray-500 dark:text-gray-400">
               © 2026{' '}
@@ -164,9 +164,9 @@ export function Footer({ variant = 'default', className = '' }: FooterProps) {
           <div className="space-y-4">
             <div className="flex items-center gap-2">
               <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-purple-500 to-blue-500 flex items-center justify-center">
-                <span className="text-white text-sm font-bold">M</span>
+                <span className="text-white text-sm font-bold">Q</span>
               </div>
-              <span className="text-xl font-bold">InstalEase</span>
+              <span className="text-xl font-bold">QistPay <span className="text-sm font-normal text-gray-400">by MTK Codex</span></span>
             </div>
             <p className="text-sm text-gray-400">
               Streamline your installment business with our comprehensive SaaS platform.

@@ -161,9 +161,9 @@ export default function Login() {
       <div className="flex-1 flex items-center justify-center px-4 py-12 sm:px-6 lg:px-8">
         <Card className="w-full max-w-md">
         <CardHeader>
-          <CardTitle className="text-2xl font-bold">Welcome to InstalEase</CardTitle>
+          <CardTitle className="text-2xl font-bold">Welcome to QistPay</CardTitle>
           <CardDescription>
-            Sign in to your account to continue
+            by MTK Codex · Sign in to your account to continue
           </CardDescription>
         </CardHeader>
         <CardContent>

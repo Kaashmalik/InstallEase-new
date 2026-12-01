@@ -26,8 +26,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "InstalEase - Streamline Your Retail Installments",
-  description: "SaaS platform for managing installment plans in retail businesses",
+  title: "QistPay by MTK Codex — Installments made easy",
+  description: "QistPay by MTK Codex: installment (qist) plans for phones, bikes, appliances and solar, from quote to collection.",
 };
 
 /**

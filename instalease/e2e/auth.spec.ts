@@ -16,7 +16,7 @@ test.describe('Authentication Flow', () => {
 
   test('should display login form', async ({ page }) => {
     await page.goto('/auth/login');
-    await expect(page.getByRole('heading', { name: /Welcome to InstalEase/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Welcome to QistPay/i })).toBeVisible();
     await expect(page.getByLabel(/email|phone/i)).toBeVisible();
     await expect(page.getByLabel(/password/i)).toBeVisible();
     await expect(page.getByRole('button', { name: /sign in/i })).toBeVisible();
@@ -46,7 +46,7 @@ test.describe('Authentication Flow', () => {
     await page.goto('/auth/login');
     
     // Check that form is visible and usable on mobile
-    await expect(page.getByRole('heading', { name: /Welcome to InstalEase/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Welcome to QistPay/i })).toBeVisible();
     await expect(page.getByLabel(/email|phone/i)).toBeVisible();
     await expect(page.getByLabel(/password/i)).toBeVisible();
   });

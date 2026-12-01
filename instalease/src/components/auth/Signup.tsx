@@ -141,7 +141,7 @@ export default function Signup() {
         <CardHeader>
           <CardTitle className="text-2xl font-bold">Create an Account</CardTitle>
           <CardDescription>
-            Sign up to get started with InstalEase
+            Sign up to get started with QistPay
           </CardDescription>
         </CardHeader>
         <CardContent>

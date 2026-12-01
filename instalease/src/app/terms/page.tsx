@@ -17,7 +17,7 @@ export default function TermsPage() {
                 <span className="text-white text-sm font-bold">M</span>
               </div>
               <span className="text-xl font-bold bg-gradient-to-r from-purple-600 to-blue-500 bg-clip-text text-transparent">
-                InstalEase
+                QistPay
               </span>
             </Link>
             <Link href="/dashboard">
@@ -39,7 +39,7 @@ export default function TermsPage() {
             <section className="mb-8">
               <h2 className="text-xl font-bold text-gray-900 mb-4">1. Acceptance of Terms</h2>
               <p className="text-gray-600 mb-4">
-                By accessing or using InstalEase (&quot;the Service&quot;), a product of MTK Codex, you agree to be bound by these Terms of Service. If you do not agree to these terms, please do not use our Service.
+                By accessing or using QistPay (&quot;the Service&quot;), a product of MTK Codex, you agree to be bound by these Terms of Service. If you do not agree to these terms, please do not use our Service.
               </p>
               <p className="text-gray-600">
                 These terms apply to all users, including shop owners, staff members, and customers.
@@ -49,7 +49,7 @@ export default function TermsPage() {
             <section className="mb-8">
               <h2 className="text-xl font-bold text-gray-900 mb-4">2. Description of Service</h2>
               <p className="text-gray-600 mb-4">
-                InstalEase is a SaaS platform that provides:
+                QistPay is a SaaS platform that provides:
               </p>
               <ul className="list-disc list-inside text-gray-600 space-y-1">
                 <li>Installment plan management for retail businesses</li>

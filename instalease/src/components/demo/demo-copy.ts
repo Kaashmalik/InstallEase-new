@@ -62,7 +62,7 @@ const en = {
   oneTime: 'at signing (not financed).',
   islamicNote: 'Islamic plan: the sale price is fixed when you sign.',
   catalogueNote: '',
-  howTitle: 'How InstalEase works in the shop',
+  howTitle: 'How QistPay works in the shop',
   how: [
     ['Quote', 'Every tenure and advance, exact to the paisa.'],
     ['Verify', 'CNIC, guarantors, documents and cheques checked off.'],
@@ -126,7 +126,7 @@ const ur: DemoCopy = {
   oneTime: 'دستخط پر (قسطوں میں شامل نہیں)۔',
   islamicNote: 'اسلامی پلان: فروخت کی قیمت دستخط کے وقت طے ہو جاتی ہے۔',
   catalogueNote: 'مصنوعات کی تفصیل دکان کی فہرست کے مطابق انگریزی میں ہے۔',
-  howTitle: 'دکان میں InstalEase کیسے کام کرتا ہے',
+  howTitle: 'دکان میں QistPay کیسے کام کرتا ہے',
   how: [
     ['حساب', 'ہر مدت اور ایڈوانس کا پیسے پیسے تک درست حساب۔'],
     ['تصدیق', 'شناختی کارڈ، ضامن، کاغذات اور چیک کی جانچ۔'],

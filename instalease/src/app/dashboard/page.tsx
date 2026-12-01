@@ -172,7 +172,7 @@ export default function DashboardPage() {
         <header className="bg-white dark:bg-gray-800 shadow sticky top-0 z-40">
           <div className="mx-auto max-w-7xl px-3 py-3 sm:px-6 sm:py-4 lg:px-8">
             <div className="flex items-center justify-between gap-3">
-              <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold text-gray-900 dark:text-white truncate">InstalEase</h1>
+              <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold text-gray-900 dark:text-white truncate">QistPay</h1>
               <div className="flex items-center gap-2 sm:gap-4">
                 <div className="hidden sm:flex items-center gap-2">
                   <div className="w-8 h-8 rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center text-white text-sm font-bold">
@@ -199,7 +199,7 @@ export default function DashboardPage() {
             <div className="space-y-6">
               <Card>
                 <CardHeader>
-                  <CardTitle>Welcome to InstalEase!</CardTitle>
+                  <CardTitle>Welcome to QistPay!</CardTitle>
                 </CardHeader>
                 <CardContent>
                   <p className="text-gray-600">
@@ -272,7 +272,7 @@ export default function DashboardPage() {
                 </CardHeader>
                 <CardContent>
                   <p className="text-gray-600 mb-4">
-                    Your account has been created successfully. To start using InstalEase, you need to be assigned to a shop.
+                    Your account has been created successfully. To start using QistPay, you need to be assigned to a shop.
                   </p>
                   <div className="space-y-2">
                     <p className="text-sm font-medium text-gray-700">Options:</p>

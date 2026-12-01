@@ -1,4 +1,4 @@
-# 🚀 InstalEase
+# 🚀 QistPay by MTK Codex
 
 <div align="center">
 
@@ -36,7 +36,7 @@ See **[Product Blueprint 2026](./PRODUCT_BLUEPRINT_2026.md)** for product scope:
 
 **Delivery implementation started 30 November 2026:** see the [dated delivery plan](./docs/DELIVERY_PLAN_2026-11-30.md) and [Phase 1 discovery record](./docs/PHASE_1_DISCOVERY.md). Package version is `1.1.0`. Real-money production use is not approved by the local checks.
 
-InstalEase is a comprehensive **SaaS (Software as a Service)** platform developed by **MTK Codex** for managing installment plans in retail businesses. Perfect for shops selling home appliances, mobile phones, electronics, and furniture.
+QistPay (formerly InstalEase) is a comprehensive **SaaS (Software as a Service)** platform developed by **MTK Codex** for managing installment plans in retail businesses. Perfect for shops selling home appliances, mobile phones, electronics, and furniture.
 
 ### ✨ Key Highlights
 
@@ -359,4 +359,4 @@ See `AI_VIDEO_DEMO_PROMPT.md` for AI video generation instructions with brand gu
 
 </div>
 
-Thank you for using InstalEase! 🚀
+Thank you for using QistPay! 🚀

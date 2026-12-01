@@ -9,8 +9,8 @@ import { InstallmentDemo } from '@/components/demo/InstallmentDemo';
 import { parseDemoLang } from '@/components/demo/demo-copy';
 
 export const metadata: Metadata = {
-  title: 'InstalEase demo',
-  description: 'See how InstalEase quotes phones, bikes, appliances and solar systems on installments.',
+  title: 'QistPay demo',
+  description: 'See how QistPay quotes phones, bikes, appliances and solar systems on installments.',
 };
 
 export default async function DemoPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {

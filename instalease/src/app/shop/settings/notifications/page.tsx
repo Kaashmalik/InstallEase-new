@@ -424,7 +424,7 @@ export default function NotificationSettingsPage() {
                 <Input
                   value={settings.sms_sender_id || ''}
                   onChange={(e) => updateSetting('sms_sender_id', e.target.value)}
-                  placeholder="INSTALEASE"
+                  placeholder="QISTPAY"
                   maxLength={11}
                 />
                 <p className="text-xs text-gray-500 mt-1">

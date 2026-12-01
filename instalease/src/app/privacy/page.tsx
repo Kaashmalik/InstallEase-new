@@ -17,7 +17,7 @@ export default function PrivacyPage() {
                 <span className="text-white text-sm font-bold">M</span>
               </div>
               <span className="text-xl font-bold bg-gradient-to-r from-purple-600 to-blue-500 bg-clip-text text-transparent">
-                InstalEase
+                QistPay
               </span>
             </Link>
             <Link href="/dashboard">
@@ -39,10 +39,10 @@ export default function PrivacyPage() {
             <section className="mb-8">
               <h2 className="text-xl font-bold text-gray-900 mb-4">1. Introduction</h2>
               <p className="text-gray-600 mb-4">
-                Welcome to InstalEase, a product of MTK Codex (&quot;we,&quot; &quot;our,&quot; or &quot;us&quot;). We are committed to protecting your privacy and ensuring the security of your personal information. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use our installment management platform.
+                Welcome to QistPay, a product of MTK Codex (&quot;we,&quot; &quot;our,&quot; or &quot;us&quot;). We are committed to protecting your privacy and ensuring the security of your personal information. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use our installment management platform.
               </p>
               <p className="text-gray-600">
-                By using InstalEase, you agree to the collection and use of information in accordance with this policy.
+                By using QistPay, you agree to the collection and use of information in accordance with this policy.
               </p>
             </section>
 

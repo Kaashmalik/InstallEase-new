@@ -59,7 +59,7 @@ export default function SuperAdminLayout({
             <div className="flex items-center gap-4 lg:gap-8">
               <Link href="/dashboard" className="flex items-center gap-2 text-lg sm:text-xl font-bold whitespace-nowrap">
                 <span className="text-2xl">🔐</span>
-                <span className="hidden sm:inline">InstalEase</span>
+                <span className="hidden sm:inline">QistPay</span>
                 <span className="text-purple-300 text-sm hidden md:inline">Super Admin</span>
               </Link>
               
