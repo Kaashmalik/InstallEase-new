@@ -25,6 +25,7 @@ import { ThemeSwitcher } from '@/components/ui/theme-switcher';
 import { supabase } from '@/lib/supabase/client';
 import { useQuery } from '@tanstack/react-query';
 import { useRealtimeAll } from '@/hooks/use-realtime';
+import { OPEN_STATUSES, paisaToRupees, summarizeBalances } from '@/lib/domain/balances';
 import {
   LineChart,
   Line,
@@ -78,8 +79,9 @@ async function fetchDashboardStats(shopId: string): Promise<DashboardStats> {
   sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
 
   const [outstanding, payments, active, pending, overdue, monthly, statuses] = await Promise.all([
-    supabase.from('installments').select('amount_due, late_fee')
-      .eq('shop_id', shopId).in('payment_status', ['pending', 'overdue']),
+    // `*` so schemas without amount_paid still load (treated as nothing paid).
+    supabase.from('installments').select('*')
+      .eq('shop_id', shopId).in('payment_status', [...OPEN_STATUSES]),
     supabase.from('payments').select('amount, gateway').eq('shop_id', shopId),
     // head: true returns only `count`, never rows.
     supabase.from('contracts').select('contract_id', { count: 'exact', head: true })
@@ -102,8 +104,7 @@ async function fetchDashboardStats(shopId: string): Promise<DashboardStats> {
   });
 
   return {
-    totalOutstanding: outstanding.data?.reduce(
-      (sum, i) => sum + Number(i.amount_due) + Number(i.late_fee || 0), 0) || 0,
+    totalOutstanding: paisaToRupees(summarizeBalances(outstanding.data ?? []).total),
     totalReceived: payments.data?.reduce((sum, p) => sum + Number(p.amount), 0) || 0,
     activeContracts: active.count ?? 0,
     pendingApplications: pending.count ?? 0,

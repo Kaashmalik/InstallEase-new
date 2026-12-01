@@ -11,6 +11,7 @@ import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase/client';
 import { useAuthStore } from '@/store/auth-store';
 import { queryKeys } from '@/lib/query-keys';
+import { paisaToRupees, summarizeBalances, type InstallmentStatus } from '@/lib/domain/balances';
 
 /**
  * Installment type from database
@@ -22,8 +23,10 @@ export interface Installment {
   installment_number: number;
   due_date: string;
   amount_due: number;
-  payment_status: 'pending' | 'paid' | 'overdue' | 'waived';
+  payment_status: InstallmentStatus;
   late_fee: number;
+  /** Present on V2 schemas; absent columns are read as nothing paid. */
+  amount_paid?: number | null;
   paid_at: string | null;
   created_at: string;
   updated_at: string;
@@ -123,29 +126,25 @@ export function useCustomerInstallments(customerId: string | null) {
 }
 
 /**
- * Calculate customer balance (outstanding installments)
- * 
+ * Customer balance in PKR, net of partial payments.
+ *
+ * `pending` covers open installments that are not overdue (including
+ * partially paid ones). Display aid only; see `@/lib/domain/balances`.
+ *
  * @param {string} customerId - Customer ID
- * @returns {UseQueryResult<{total: number, overdue: number, pending: number}>} Query result
  */
 export function useCustomerBalance(customerId: string | null) {
   const { data: installments } = useCustomerInstallments(customerId);
+  const summary = installments ? summarizeBalances(installments) : null;
 
   return {
-    data: installments
+    data: summary
       ? {
-          total: installments
-            .filter((i) => i.payment_status === 'pending' || i.payment_status === 'overdue')
-            .reduce((sum, i) => sum + Number(i.amount_due) + Number(i.late_fee), 0),
-          overdue: installments
-            .filter((i) => i.payment_status === 'overdue')
-            .reduce((sum, i) => sum + Number(i.amount_due) + Number(i.late_fee), 0),
-          pending: installments
-            .filter((i) => i.payment_status === 'pending')
-            .reduce((sum, i) => sum + Number(i.amount_due), 0),
+          total: paisaToRupees(summary.total),
+          overdue: paisaToRupees(summary.overdue),
+          pending: paisaToRupees(summary.current),
         }
       : null,
     isLoading: !installments,
   };
 }
-

@@ -13,6 +13,7 @@ import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/store/auth-store';
 import { useCustomerBalance, useCustomerInstallments } from '@/hooks/use-installments';
+import { installmentOutstanding, isOpenInstallment, paisaToRupees } from '@/lib/domain/balances';
 import { useCustomerPayments } from '@/hooks/use-payments';
 import { useContracts } from '@/hooks/use-contracts';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -143,7 +144,7 @@ export default function CustomerPortalPage() {
                   {installments && installments.length > 0 ? (
                     <div className="space-y-4">
                       {installments
-                        .filter((i) => i.payment_status === 'pending' || i.payment_status === 'overdue')
+                        .filter((i) => isOpenInstallment(i.payment_status))
                         .slice(0, 10)
                         .map((installment) => (
                           <div
@@ -165,7 +166,7 @@ export default function CustomerPortalPage() {
                             </div>
                             <div className="text-right">
                               <div className="font-semibold">
-                                PKR {(Number(installment.amount_due) + Number(installment.late_fee)).toLocaleString('en-PK', { minimumFractionDigits: 2 })}
+                                PKR {paisaToRupees(installmentOutstanding(installment)).toLocaleString('en-PK', { minimumFractionDigits: 2 })}
                               </div>
                               <Badge
                                 variant={

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase/client';
 import { useAuthStore } from '@/store/auth-store';
@@ -23,12 +23,10 @@ interface NotificationSettings {
   shop_id: string;
   // WhatsApp
   whatsapp_enabled: boolean;
-  whatsapp_api_key: string | null;
   whatsapp_phone_number: string | null;
   // SMS
   sms_enabled: boolean;
   sms_provider: string | null;
-  sms_api_key: string | null;
   sms_sender_id: string | null;
   // Email
   email_enabled: boolean;
@@ -41,13 +39,32 @@ interface NotificationSettings {
   late_fee_percentage: number;
 }
 
+/**
+ * Provider API keys are write-only for browser sessions: the database grants
+ * SELECT on these columns only, and `notification_credentials_status` reports
+ * whether a key is configured without revealing it.
+ */
+const SETTINGS_COLUMNS = [
+  'setting_id', 'shop_id',
+  'whatsapp_enabled', 'whatsapp_phone_number',
+  'sms_enabled', 'sms_provider', 'sms_sender_id',
+  'email_enabled', 'email_from_name', 'email_from_address',
+  'reminder_days_before', 'reminder_days_after', 'auto_late_fee', 'late_fee_percentage',
+].join(', ');
+
+interface CredentialStatus {
+  whatsapp_configured: boolean;
+  sms_configured: boolean;
+}
+
+/** New keys typed by the user; empty means "keep the stored key". */
+const EMPTY_KEYS = { whatsapp_api_key: '', sms_api_key: '' };
+
 const defaultSettings: Partial<NotificationSettings> = {
   whatsapp_enabled: false,
-  whatsapp_api_key: '',
   whatsapp_phone_number: '',
   sms_enabled: false,
   sms_provider: null,
-  sms_api_key: '',
   sms_sender_id: '',
   email_enabled: true,
   email_from_name: '',
@@ -64,9 +81,9 @@ export default function NotificationSettingsPage() {
   
   // Local edits overlay the loaded values until saved.
   const [settingsDraft, setSettings] = useState<NotificationSettings | null>(null);
+  const [newKeys, setNewKeys] = useState(EMPTY_KEYS);
   const [saving, setSaving] = useState(false);
-  const [testingWhatsApp, setTestingWhatsApp] = useState(false);
-  const [testingSMS, setTestingSMS] = useState(false);
+  const queryClient = useQueryClient();
 
   const canManageSettings = profile?.role === 'super_admin' || 
                            profile?.role === 'admin' || 
@@ -81,19 +98,30 @@ export default function NotificationSettingsPage() {
     queryFn: async (): Promise<NotificationSettings> => {
       const { data, error } = await supabase
         .from('notification_settings')
-        .select('*')
+        .select(SETTINGS_COLUMNS)
         .eq('shop_id', shopId as string)
-        .maybeSingle();
+        .maybeSingle<NotificationSettings>();
       if (error) throw error;
       if (data) return data;
 
       const { data: newSettings, error: createError } = await supabase
         .from('notification_settings')
         .insert({ shop_id: shopId, ...defaultSettings })
-        .select()
-        .single();
+        .select(SETTINGS_COLUMNS)
+        .single<NotificationSettings>();
       if (createError) throw createError;
       return newSettings;
+    },
+  });
+  const { data: credentialStatus } = useQuery({
+    queryKey: ['notification-credentials-status', shopId],
+    enabled: !!shopId && canManageSettings && !!loadedSettings,
+    queryFn: async (): Promise<CredentialStatus> => {
+      const { data, error } = await supabase
+        .rpc('notification_credentials_status', { p_shop_id: shopId as string })
+        .maybeSingle<CredentialStatus>();
+      if (error) throw error;
+      return data ?? { whatsapp_configured: false, sms_configured: false };
     },
   });
   const settings = settingsDraft ?? loadedSettings;
@@ -120,15 +148,20 @@ export default function NotificationSettingsPage() {
     
     setSaving(true);
     try {
+      // Keys are sent only when replaced; blank inputs keep the stored key.
+      const keyUpdates = Object.fromEntries(
+        Object.entries(newKeys)
+          .map(([column, value]) => [column, value.trim()])
+          .filter(([, value]) => value !== ''),
+      );
       const { error } = await supabase
         .from('notification_settings')
         .update({
+          ...keyUpdates,
           whatsapp_enabled: settings.whatsapp_enabled,
-          whatsapp_api_key: settings.whatsapp_api_key || null,
           whatsapp_phone_number: settings.whatsapp_phone_number || null,
           sms_enabled: settings.sms_enabled,
           sms_provider: settings.sms_provider || null,
-          sms_api_key: settings.sms_api_key || null,
           sms_sender_id: settings.sms_sender_id || null,
           email_enabled: settings.email_enabled,
           email_from_name: settings.email_from_name || null,
@@ -142,6 +175,8 @@ export default function NotificationSettingsPage() {
 
       if (error) throw error;
 
+      setNewKeys(EMPTY_KEYS);
+      await queryClient.invalidateQueries({ queryKey: ['notification-credentials-status', shopId] });
       alert('Settings saved successfully!');
     } catch (error: unknown) {
       const err = error as { message?: string };
@@ -149,43 +184,6 @@ export default function NotificationSettingsPage() {
       alert(`Error: ${err.message || 'Failed to save settings'}`);
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleTestWhatsApp = async () => {
-    if (!settings?.whatsapp_api_key || !settings?.whatsapp_phone_number) {
-      alert('Please configure WhatsApp settings first');
-      return;
-    }
-    
-    setTestingWhatsApp(true);
-    try {
-      // This would call your WhatsApp API endpoint
-      // For now, just simulate
-      await new Promise(resolve => setTimeout(resolve, 1500));
-      alert('WhatsApp test message sent! Check your phone.');
-    } catch {
-      alert('Failed to send test message');
-    } finally {
-      setTestingWhatsApp(false);
-    }
-  };
-
-  const handleTestSMS = async () => {
-    if (!settings?.sms_api_key || !settings?.sms_provider) {
-      alert('Please configure SMS settings first');
-      return;
-    }
-    
-    setTestingSMS(true);
-    try {
-      // This would call your SMS API endpoint
-      await new Promise(resolve => setTimeout(resolve, 1500));
-      alert('SMS test message sent!');
-    } catch {
-      alert('Failed to send test message');
-    } finally {
-      setTestingSMS(false);
     }
   };
 
@@ -252,9 +250,12 @@ export default function NotificationSettingsPage() {
                 </label>
                 <Input
                   type="password"
-                  value={settings.whatsapp_api_key || ''}
-                  onChange={(e) => updateSetting('whatsapp_api_key', e.target.value)}
-                  placeholder="Enter your WhatsApp API key"
+                  autoComplete="off"
+                  value={newKeys.whatsapp_api_key}
+                  onChange={(e) => setNewKeys({ ...newKeys, whatsapp_api_key: e.target.value })}
+                  placeholder={credentialStatus?.whatsapp_configured
+                    ? 'Key saved — enter a new key to replace it'
+                    : 'Enter your WhatsApp API key'}
                 />
                 <p className="text-xs text-gray-500 mt-1">
                   Get your API key from WhatsApp Business Platform or providers like Twilio, MessageBird
@@ -270,13 +271,9 @@ export default function NotificationSettingsPage() {
                   placeholder="+92XXXXXXXXXX"
                 />
               </div>
-              <Button 
-                variant="outline" 
-                onClick={handleTestWhatsApp}
-                disabled={testingWhatsApp}
-              >
-                {testingWhatsApp ? 'Sending...' : '🧪 Send Test Message'}
-              </Button>
+              <p className="text-xs text-gray-500">
+                Test sending is not available yet. Messages are not sent until delivery is approved and enabled.
+              </p>
             </CardContent>
           )}
         </Card>
@@ -326,9 +323,12 @@ export default function NotificationSettingsPage() {
                 </label>
                 <Input
                   type="password"
-                  value={settings.sms_api_key || ''}
-                  onChange={(e) => updateSetting('sms_api_key', e.target.value)}
-                  placeholder="Enter your SMS API key"
+                  autoComplete="off"
+                  value={newKeys.sms_api_key}
+                  onChange={(e) => setNewKeys({ ...newKeys, sms_api_key: e.target.value })}
+                  placeholder={credentialStatus?.sms_configured
+                    ? 'Key saved — enter a new key to replace it'
+                    : 'Enter your SMS API key'}
                 />
               </div>
               <div>
@@ -345,13 +345,9 @@ export default function NotificationSettingsPage() {
                   Max 11 characters. This appears as the sender name.
                 </p>
               </div>
-              <Button 
-                variant="outline" 
-                onClick={handleTestSMS}
-                disabled={testingSMS}
-              >
-                {testingSMS ? 'Sending...' : '🧪 Send Test SMS'}
-              </Button>
+              <p className="text-xs text-gray-500">
+                Test sending is not available yet. Messages are not sent until delivery is approved and enabled.
+              </p>
             </CardContent>
           )}
         </Card>

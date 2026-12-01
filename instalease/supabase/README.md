@@ -37,3 +37,9 @@ Each migration runs in a transaction, so a failure leaves the database unchanged
 | §10.2 | Triggers keep guarantor, contract, installment and payment references inside one shop. |
 
 Verified locally: the legacy schema passes 17/42 checks; after the migration it passes 42/42.
+
+## `20261201120000_notification_credentials_write_only.sql`
+
+Revokes table-level `SELECT` on `notification_settings` and re-grants only non-secret columns to `authenticated`, so WhatsApp/SMS API keys can be written but never read back by a browser session. `notification_credentials_status(shop_id)` returns configured/not-configured flags to shop admins and owners only. Columns added to the table later stay unreadable until granted explicitly. Interim control: keys should move to server-only storage read by a trusted sender before messaging is enabled.
+
+Verified locally (PGlite, 1 December 2026): with both migrations the suite passes 50/50; on the legacy schema 6 of the 8 new credential checks fail as expected.

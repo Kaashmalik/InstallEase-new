@@ -269,6 +269,42 @@ SELECT pg_temp.expect_no_access('ACC-08 inactive admin cannot read payments', 'S
 RESET ROLE;
 
 -- ---------------------------------------------------------------------------
+-- Notification provider credentials are write-only for API roles.
+-- ---------------------------------------------------------------------------
+INSERT INTO public.notification_settings (shop_id, whatsapp_api_key, sms_api_key)
+VALUES (:SHOPA, 'wa-secret', NULL)
+ON CONFLICT (shop_id) DO UPDATE SET whatsapp_api_key = 'wa-secret', sms_api_key = NULL;
+
+SELECT pg_temp.act(:OA);
+SELECT pg_temp.expect_error('SECRET owner cannot read WhatsApp API key',
+  'SELECT whatsapp_api_key FROM public.notification_settings');
+SELECT pg_temp.expect_error('SECRET owner cannot read SMS API key',
+  'SELECT sms_api_key FROM public.notification_settings');
+SELECT pg_temp.expect_value('SECRET owner can read non-secret settings',
+  format('SELECT whatsapp_enabled::text FROM public.notification_settings WHERE shop_id = %L', :SHOPA), 'false');
+SELECT pg_temp.expect_rows('SECRET owner can replace an API key',
+  format('UPDATE public.notification_settings SET sms_api_key = %L WHERE shop_id = %L', 'sms-secret', :SHOPA), 1);
+SELECT pg_temp.expect_value('SECRET owner sees configured flags only',
+  format('SELECT whatsapp_configured::text || sms_configured::text FROM public.notification_credentials_status(%L)', :SHOPA),
+  'truetrue');
+RESET ROLE;
+
+SELECT pg_temp.act(:RA);
+SELECT pg_temp.expect_value('SECRET sales rep gets no credential status',
+  format('SELECT count(*)::text FROM public.notification_credentials_status(%L)', :SHOPA), '0');
+RESET ROLE;
+
+SELECT pg_temp.act(:OB);
+SELECT pg_temp.expect_value('SECRET other-shop owner gets no credential status',
+  format('SELECT count(*)::text FROM public.notification_credentials_status(%L)', :SHOPA), '0');
+RESET ROLE;
+
+SELECT pg_temp.act(NULL);
+SELECT pg_temp.expect_error('SECRET anonymous cannot call credential status',
+  format('SELECT 1 FROM public.notification_credentials_status(%L)', :SHOPA));
+RESET ROLE;
+
+-- ---------------------------------------------------------------------------
 -- Report
 -- ---------------------------------------------------------------------------
 \set QUIET off

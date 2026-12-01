@@ -52,6 +52,8 @@ Security, accurate balances, receipts, essential servicing, customer statements,
 | TRUTH-03 | Prepare read-only schema discovery; compare an authorized staging export with application contracts | Inventory prepared; authorized staging schema evidence required |
 | TRUTH-04 | Record launch boundary and financial-policy decisions without inventing approvals | Proposed boundary and decision register recorded; owner approvals required |
 | UX-BASE-01 | Repair the customer-dialog open/close defect and add regression coverage | Implemented; three targeted regressions, full tests, type/build, lint, and local smoke pass |
+| SEC-SECRET-01 | Stop returning notification provider API keys to browser sessions | Migration + page implemented, PGlite 50/50; not applied to any hosted database |
+| FIN-BAL-01 | Net partial payments out of displayed balances | Pure paisa module + 10 unit tests; display aid only, not the PAY-01 ledger |
 
 ## Review baseline — 30 November 2026
 
@@ -69,3 +71,5 @@ Security, accurate balances, receipts, essential servicing, customer statements,
 Implementation details and unresolved decisions are recorded in [Phase 1 discovery](./PHASE_1_DISCOVERY.md). Update this record with actual command results; do not label a phase complete while its exit gate remains open.
 
 **First local slice, 30 November 2026:** 113 tests across 10 suites passed; type-check and production build passed; lint passed with one existing warning; all nine localhost smoke checks passed. Workflow YAML and documentation links were checked locally. These results were observed on Node 26.13.1, not a clean Node 24 installation. No hosted CI rerun or database validation was performed.
+
+**Second local slice, 1 December 2026:** notification API keys made write-only (`20261201120000` migration, settings page reads explicit columns, simulated "test message sent" buttons replaced with an honest notice) and balances net of partial payments (`src/lib/domain/balances.ts`). Results: 123 tests across 11 suites passed; type-check and production build passed; lint passed with the one existing warning; nine localhost smoke checks passed; PGlite security suite 50/50 after migrations. Node 26.13.1; no hosted database, CI rerun, or dependency change to the manifest (PGlite installed with `--no-save` for the local test only).
