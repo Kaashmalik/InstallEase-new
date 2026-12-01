@@ -228,6 +228,18 @@ describe('POST /api/contracts', () => {
     expect(rpc).toHaveBeenCalledTimes(1);
   });
 
+  it('books a harvest plan: 4 payments 6 months apart, markup for all 24 months', async () => {
+    const harvest = { ...tubewellDeal, planId: DEMO_PLANS.tubewellHarvest.plan_id, months: 4 };
+    expect((await post(POST, harvest)).status).toBe(201);
+    const application = rpc.mock.calls[0][1].p_application as { snapshot: { quote: { schedule: { dueDate: string }[] } } };
+    expect(application).toMatchObject({
+      months: 4, charge: 48_720_000, regular_installment: 37_555_000, final_installment: 37_555_000,
+    });
+    const [first, second] = application.snapshot.quote.schedule;
+    expect(Number(second.dueDate.slice(5, 7)) - Number(first.dueDate.slice(5, 7))).toBe(6);
+    expect((await post(POST, { ...harvest, months: 12 })).status).toBe(422); // 12 payments not offered
+  });
+
   it('requires the high-value cheques for an appliance above Rs 100,000', async () => {
     const washer = {
       ...aliRedmi,

@@ -710,6 +710,43 @@ SELECT pg_temp.expect_error('OPS settings are range-checked',
   format('UPDATE public.shop_solar_settings SET units_per_kw_month = 5 WHERE shop_id = %L', :SHOPA), '23514');
 RESET ROLE;
 
+-- Harvest installments: one payment every 6 months, markup per month of the term.
+\set HARVKEY '''d0000000-0000-4000-8000-000000000009'''
+\set HARVAPP '''{"product_id": "b1000000-0000-4000-8000-0000000000a4", "plan_id": "b2000000-0000-4000-8000-0000000000a6", "guarantor_ids": [], "cash_price": 82000000, "down_payment": 24600000, "months": 4, "charge": 27552000, "regular_installment": 21240000, "final_installment": 21232000}'''
+SELECT pg_temp.act(:OA);
+SELECT pg_temp.expect_error('HARV a harvest plan cannot use reducing balance',
+  format('UPDATE public.financing_plans SET payment_interval_months = 6 WHERE plan_id = %L',
+    'b2000000-0000-4000-8000-0000000000a3'), '23514');
+SELECT pg_temp.expect_error('HARV payments are monthly or every 6 months',
+  format('INSERT INTO public.financing_plans (shop_id, name, pricing_method, allowed_months, payment_interval_months) VALUES (%L, %L, %L, %L, 3)',
+    :SHOPA, 'Quarterly', 'zero_charge', '{4}'), '23514');
+SELECT pg_temp.expect_rows('HARV owner adds a tubewell harvest plan (2% a month, 2 or 4 payments)',
+  format('INSERT INTO public.financing_plans (plan_id, shop_id, name, category, pricing_method, rate_basis_points,
+            allowed_months, payment_interval_months, min_advance_basis_points, max_charge_basis_points, rounding_unit_paisa)
+          VALUES (%L, %L, %L, %L, %L, 200, %L, 6, 3000, 10000, 10000)',
+    'b2000000-0000-4000-8000-0000000000a6', :SHOPA, 'Harvest 2%', 'solar', 'flat_monthly_percent', '{2,4}'), 1);
+RESET ROLE;
+
+SELECT pg_temp.act(:RA);
+SELECT pg_temp.expect_error('HARV markup for only 4 months (not the 24-month term) is refused',
+  format('SELECT public.create_contract_application(pg_temp.app(%L::jsonb || %L))', :HARVAPP,
+    '{"charge": 4592000, "regular_installment": 15468000, "final_installment": 15468000}'), '22023');
+SELECT pg_temp.expect_value('HARV sales rep creates a 4-payment harvest application',
+  format('SELECT (public.create_contract_application(pg_temp.app(%L::jsonb || %L)) IS NOT NULL)::text', :HARVAPP,
+    json_build_object('application_key', :HARVKEY)), 'true');
+SELECT pg_temp.expect_value('HARV contract records the 6-month interval and the 24-month markup',
+  format('SELECT payment_interval_months || ''/'' || total_months || ''/'' || charge_amount || ''/'' || monthly_installment
+          FROM public.contracts WHERE application_key = %L', :HARVKEY), '6/4/275520.00/212400.00');
+RESET ROLE;
+
+SELECT pg_temp.act(:OA);
+SELECT pg_temp.expect_rows('HARV owner switches the plan to monthly',
+  format('UPDATE public.financing_plans SET payment_interval_months = 1 WHERE plan_id = %L',
+    'b2000000-0000-4000-8000-0000000000a6'), 1);
+SELECT pg_temp.expect_value('HARV changing the interval bumps the plan version',
+  format('SELECT version::text FROM public.financing_plans WHERE plan_id = %L', 'b2000000-0000-4000-8000-0000000000a6'), '2');
+RESET ROLE;
+
 SELECT pg_temp.act(:OB);
 SELECT pg_temp.expect_value('OPS other shops see no installations',
   'SELECT count(*) FROM public.solar_installations', '0');

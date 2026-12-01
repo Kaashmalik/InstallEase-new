@@ -20,6 +20,7 @@ import {
   mulDivRound,
   quoteOptions,
   type FinancingMethod,
+  type Frequency,
   type Paisa,
   type QuoteInput,
   type QuoteLimits,
@@ -45,7 +46,13 @@ export interface FinancingPlan {
   rate_basis_points: number | null;
   /** fixed_markup: charge in PKR. */
   fixed_charge: number | string | null;
+  /** Tenures offered: months, or number of payments for harvest plans. */
   allowed_months: number[];
+  /**
+   * Months between payments: 1 (monthly) or 6 (harvest, Rabi/Kharif).
+   * Missing on rows read before the harvest migration; treated as monthly.
+   */
+  payment_interval_months?: number;
   min_advance_basis_points: number;
   min_advance_amount: number | string;
   upfront_fee_amount: number | string;
@@ -138,6 +145,22 @@ export const PTA_LABELS: Record<PtaStatus, string> = {
 export const isFinancingMethod = (value: unknown): value is FinancingMethod =>
   (FINANCING_METHODS as readonly unknown[]).includes(value);
 
+/** Harvest plans: one payment every 6 months, after the Rabi and Kharif crops. */
+export const HARVEST_INTERVAL_MONTHS = 6;
+export const isHarvestPlan = (plan: Pick<FinancingPlan, 'payment_interval_months'>) =>
+  plan.payment_interval_months === HARVEST_INTERVAL_MONTHS;
+export const planFrequency = (plan: Pick<FinancingPlan, 'payment_interval_months'>): Frequency =>
+  isHarvestPlan(plan) ? 'every_6_months' : 'monthly';
+/** Pricing methods a harvest plan may use (no bank-style reducing balance, no per-month price list). */
+export const HARVEST_METHODS: readonly FinancingMethod[] =
+  ['zero_charge', 'fixed_markup', 'percent_of_cash_price', 'percent_of_balance', 'flat_monthly_percent'];
+
+/** "12 months" or "4 harvest payments (24 months)". */
+export function tenureLabel(plan: Pick<FinancingPlan, 'payment_interval_months'>, count: number): string {
+  if (!isHarvestPlan(plan)) return `${count} month${count === 1 ? '' : 's'}`;
+  return `${count} harvest payment${count === 1 ? '' : 's'} (${count * HARVEST_INTERVAL_MONTHS} months)`;
+}
+
 export function planLimits(plan: FinancingPlan): QuoteLimits {
   return {
     minInstallments: 1,
@@ -171,7 +194,7 @@ export function planQuoteInput(plan: FinancingPlan, deal: Deal): QuoteInput {
     upfrontFee: upfrontFee(plan, deal.cashPrice) + (deal.oneTimeCharges ?? 0),
     roundingUnit: plan.rounding_unit_paisa,
     installmentCount: deal.months,
-    frequency: 'monthly',
+    frequency: planFrequency(plan),
     firstDueDate: deal.firstDueDate,
   };
 }
@@ -260,6 +283,11 @@ export const plansForCategory = (plans: readonly FinancingPlan[], category: Prod
 
 /** One-line description of how a plan prices the deal. */
 export function describePlan(plan: FinancingPlan): string {
+  const pricing = describePricing(plan);
+  return isHarvestPlan(plan) ? `${pricing}; paid every 6 months after harvest` : pricing;
+}
+
+function describePricing(plan: FinancingPlan): string {
   const rate = plan.rate_basis_points ? formatPercent(plan.rate_basis_points) : '';
   switch (plan.pricing_method) {
     case 'zero_charge': return 'No markup';

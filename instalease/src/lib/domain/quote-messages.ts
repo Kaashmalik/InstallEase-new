@@ -18,7 +18,7 @@ export const QUOTE_ERROR_MESSAGES: Record<QuoteErrorCode, string> = {
   INVALID_ROUNDING: 'This plan\'s rounding unit is not valid.',
   ROUNDING_TOO_COARSE: 'The rounding unit is too large for this amount.',
   INVALID_METHOD: 'Unknown pricing method.',
-  INVALID_FREQUENCY: 'This pricing method only supports monthly installments.',
+  INVALID_FREQUENCY: 'This pricing method does not support this payment frequency.',
   INVALID_DATE: 'Choose a valid first due date.',
 };
 

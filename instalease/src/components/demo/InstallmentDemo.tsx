@@ -30,6 +30,7 @@ import type { Paisa, Quote } from '@/lib/domain/installments';
 import {
   canCreateApplication,
   describePlan,
+  isHarvestPlan,
   minimumAdvanceFor,
   planOptions,
   planProductIssues,
@@ -79,12 +80,14 @@ function categoryOf(product: Product): CategoryKey | null {
 
 const priceFor = (product: Product) => (months: number) => priceListLookup(DEMO_PRICE_LIST, product.product_id, months);
 
+const TUBEWELL_PLAN_IDS = new Set([DEMO_PLANS.solarTubewell.plan_id, DEMO_PLANS.tubewellHarvest.plan_id]);
+
 /** Plans that can quote this product at their minimum advance (demo: tubewell plan only for pumps). */
 function plansFor(product: Product): FinancingPlan[] {
   const pump = categoryOf(product) === 'tubewell';
   return plansForCategory(PLANS, product.category).filter((plan) => {
     if (planProductIssues(plan, product).length) return false;
-    if ((plan.plan_id === DEMO_PLANS.solarTubewell.plan_id) !== pump && product.category === 'solar') return false;
+    if (TUBEWELL_PLAN_IDS.has(plan.plan_id) !== pump && product.category === 'solar') return false;
     const fields = productDealFields(product);
     const advance = minimumAdvanceFor(plan, fields.cashPrice);
     return planOptions(plan, { ...fields, advance: { mode: 'amount', amount: advance }, firstDueDate: FIRST_DUE },
@@ -337,7 +340,7 @@ export function InstallmentDemo({ initialLang = 'en' }: { initialLang?: DemoLang
                           : 'bg-card hover:border-purple-300',
                       )}
                     >
-                      <div className="font-semibold">{o.installmentCount} {t.monthsShort}</div>
+                      <div className="font-semibold">{o.installmentCount} {isHarvestPlan(plan) ? t.harvests : t.monthsShort}</div>
                       {o.result.ok && <div className="text-xs opacity-80">{rs(o.result.quote.regularInstallment)}</div>}
                     </button>
                   ))}
@@ -422,16 +425,17 @@ function QuoteCard({ quote, product, plan, reduced }: { quote: Quote; product: P
   const count = quote.schedule.length;
   const sameLast = quote.finalInstallment === quote.regularInstallment;
   const t = useCopy();
+  const harvest = isHarvestPlan(plan);
 
   return (
     <div className="space-y-4">
       <StepTitle id="step-quote" step={4} title={t.step4} />
       <div className={cn(enter, 'overflow-hidden rounded-2xl border bg-card shadow-sm')}>
         <div className="bg-gradient-to-br from-purple-600 to-blue-500 p-6 text-white">
-          <div className="text-sm text-white/80">{t.monthlyQist}</div>
+          <div className="text-sm text-white/80">{harvest ? t.harvestQist : t.monthlyQist}</div>
           <div className="text-4xl font-bold"><Money paisa={quote.regularInstallment} reduced={reduced} /></div>
           <div className="mt-1 text-sm text-white/80">
-            {t.times(sameLast ? count : count - 1)}{!sameLast && <> {t.plusLast} <span className="tabular-nums">{rs(quote.finalInstallment)}</span></>}
+            {(harvest ? t.timesHarvest : t.times)(sameLast ? count : count - 1)}{!sameLast && <> {t.plusLast} <span className="tabular-nums">{rs(quote.finalInstallment)}</span></>}
           </div>
         </div>
 

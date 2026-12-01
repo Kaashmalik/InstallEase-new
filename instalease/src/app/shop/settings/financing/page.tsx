@@ -24,6 +24,9 @@ import {
 } from '@/lib/domain/catalog-io';
 import {
   describePlan,
+  HARVEST_INTERVAL_MONTHS,
+  HARVEST_METHODS,
+  isHarvestPlan,
   PRICING_METHOD_LABELS,
   PRODUCT_CATEGORIES,
   PTA_LABELS,
@@ -60,6 +63,8 @@ import { Label } from '@/components/ui/label';
 
 const MANAGER_ROLES = new Set(['admin', 'shop_owner']);
 const COMMON_TENURES = [3, 6, 9, 12, 18, 24, 36, 48, 60];
+/** Harvest plans: number of 6-monthly payments (1 to 5 years). */
+const HARVEST_PAYMENTS = [2, 3, 4, 6, 8, 10];
 const selectClass = 'h-9 w-full rounded-md border bg-transparent px-3 text-sm';
 const rupees = (paisa: number) => paisa / 100;
 const roundingLabel = (unit: number) => (unit === 1 ? 'Exact (paisa)' : `Rs ${unit / 100}`);
@@ -525,6 +530,8 @@ interface PlanDraft {
   ptaOnly: boolean;
   islamic: boolean;
   financier: Financier;
+  /** Harvest: one payment every 6 months; tenures are then numbers of payments. */
+  harvest: boolean;
 }
 
 const EMPTY_PLAN: PlanDraft = {
@@ -532,6 +539,7 @@ const EMPTY_PLAN: PlanDraft = {
   minAdvancePercent: '25', minAdvanceAmount: '0', feeAmount: '0', feePercent: '0', maxChargePercent: '50',
   rounding: 100, guarantors: 1, documents: 'Customer CNIC copy, Guarantor CNIC copy',
   cheques: '0', highValueAmount: '', highValueCheques: '0', ptaOnly: false, islamic: false, financier: 'shop',
+  harvest: false,
 };
 
 /** Validate a plan draft into a database row; returns an error message instead when invalid. */
@@ -555,8 +563,11 @@ export function planDraftToRow(draft: PlanDraft): Partial<FinancingPlan> | strin
   if (!/^\d{1,2}$/.test(draft.cheques) || Number(draft.cheques) > 60) return 'Post-dated cheques must be 0–60.';
   const highValue = draft.highValueAmount.trim() ? parsePkr(draft.highValueAmount) : null;
   if (draft.highValueAmount.trim() && !highValue) return 'High-value amount must be a positive amount.';
-  if (!/^d{1,2}$/.test(draft.highValueCheques) || Number(draft.highValueCheques) > 60) return 'High-value cheques must be 0–60.';
+  if (!/^\d{1,2}$/.test(draft.highValueCheques) || Number(draft.highValueCheques) > 60) return 'High-value cheques must be 0–60.';
   if (highValue && Number(draft.highValueCheques) === 0) return 'Enter how many cheques high-value items need.';
+  if (draft.harvest && !HARVEST_METHODS.includes(draft.method)) {
+    return 'Harvest plans use no markup, a fixed markup, a percentage, or a flat monthly rate; reducing-balance and price-list pricing are monthly only.';
+  }
   if (draft.islamic && draft.method === 'reducing_balance_monthly') {
     return 'Islamic plans need a fixed sale price; reducing-balance pricing is not allowed.';
   }
@@ -567,6 +578,7 @@ export function planDraftToRow(draft: PlanDraft): Partial<FinancingPlan> | strin
     rate_basis_points: rate,
     fixed_charge: fixed === null ? null : rupees(fixed),
     allowed_months: [...draft.tenures].sort((a, b) => a - b),
+    payment_interval_months: draft.harvest ? HARVEST_INTERVAL_MONTHS : 1,
     min_advance_basis_points: minAdvanceBp,
     min_advance_amount: rupees(minAdvance),
     upfront_fee_amount: rupees(fee),
@@ -624,7 +636,7 @@ function PlansCard({ plans, canManage, onSave }: {
                 <tr key={plan.plan_id} className={plan.is_active ? '' : 'text-muted-foreground'}>
                   <td className="py-1 pr-3">{plan.name}<br /><span className="text-xs">{plan.category ?? 'all categories'} · v{plan.version}</span></td>
                   <td className="py-1 pr-3">{describePlan(plan)}</td>
-                  <td className="py-1 pr-3">{plan.allowed_months.join(', ')} mo</td>
+                  <td className="py-1 pr-3">{plan.allowed_months.join(', ')} {isHarvestPlan(plan) ? 'harvest payments' : 'mo'}</td>
                   <td className="py-1 pr-3">{formatPercent(plan.min_advance_basis_points)}</td>
                   <td className="py-1 pr-3">{formatPercent(plan.max_charge_basis_points)}</td>
                   <td className="py-1 pr-3">{plan.guarantors_required}</td>
@@ -668,7 +680,9 @@ function PlansCard({ plans, canManage, onSave }: {
                 </select>
               </Field>
               {RATE_METHODS.includes(draft.method) && (
-                <Field label={draft.method === 'flat_monthly_percent' ? 'Rate per month (%)' : 'Markup rate (%)'} id="plan-rate">
+                <Field label={draft.method === 'flat_monthly_percent'
+                  ? draft.harvest ? 'Rate per month of the term (%)' : 'Rate per month (%)'
+                  : 'Markup rate (%)'} id="plan-rate">
                   <Input id="plan-rate" inputMode="decimal" value={draft.rate} onChange={(e) => update('rate', e.target.value)} placeholder="1.5" />
                 </Field>
               )}
@@ -677,6 +691,16 @@ function PlansCard({ plans, canManage, onSave }: {
                   <Input id="plan-fixed" inputMode="decimal" value={draft.fixedCharge} onChange={(e) => update('fixedCharge', e.target.value)} />
                 </Field>
               )}
+              <Field label="Payments" id="plan-payments">
+                <select id="plan-payments" className={selectClass} value={draft.harvest ? 'harvest' : 'monthly'}
+                  onChange={(e) => {
+                    const harvest = e.target.value === 'harvest';
+                    setDraft({ ...draft, harvest, tenures: harvest ? [2, 4] : [3, 6, 9, 12] });
+                  }}>
+                  <option value="monthly">Every month</option>
+                  <option value="harvest">Every 6 months (after Rabi/Kharif harvest)</option>
+                </select>
+              </Field>
               <Field label="Minimum advance (% of cash)" id="plan-min-adv-pct">
                 <Input id="plan-min-adv-pct" inputMode="decimal" value={draft.minAdvancePercent}
                   onChange={(e) => update('minAdvancePercent', e.target.value)} />
@@ -740,9 +764,16 @@ function PlansCard({ plans, canManage, onSave }: {
               </label>
             </div>
             <fieldset>
-              <legend className="text-sm font-medium">Tenures offered (months)</legend>
+              <legend className="text-sm font-medium">
+                {draft.harvest ? 'Harvest payments offered (one every 6 months)' : 'Tenures offered (months)'}
+              </legend>
+              {draft.harvest && draft.method === 'flat_monthly_percent' && (
+                <p className="text-xs text-muted-foreground">
+                  Markup is charged for every month of the term: 4 payments = 24 months.
+                </p>
+              )}
               <div className="mt-1 flex flex-wrap gap-3">
-                {COMMON_TENURES.map((m) => (
+                {(draft.harvest ? HARVEST_PAYMENTS : COMMON_TENURES).map((m) => (
                   <label key={m} className="flex items-center gap-1 text-sm">
                     <input
                       type="checkbox"

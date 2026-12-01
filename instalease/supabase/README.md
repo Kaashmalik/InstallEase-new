@@ -91,3 +91,7 @@ Solar tubewell specs (`attributes.application = 'tubewell'` with pump HP, motor 
 ## `20261202160000_solar_operations.sql`
 
 `shop_solar_settings` (per-shop tariff, units per kW per month and tubewell panel factor; staff read, owners write) and `solar_installations` with a status log (`solar_installation_events`). Status needs its date, dates must be in order, closed installations never reopen, and the shop is taken from the contract. Staff read/update their shop's installations; linked customers read their own; the log is staff-only. Verified locally: suite 147/147 after migrations.
+
+## `20261202170000_harvest_installments.sql`
+
+`financing_plans.payment_interval_months` (1 or 6) and `contracts.payment_interval_months`. Harvest plans list the number of payments in `allowed_months`, may not use reducing-balance or price-list pricing, and charge `flat_monthly_percent` for every month of the term (rate × payments × 6). `create_contract_application` is redefined to re-derive that charge and record the interval; the interval is part of the plan version. Verified locally: suite 155/155 after migrations; demo seed loads twice (11 plans).

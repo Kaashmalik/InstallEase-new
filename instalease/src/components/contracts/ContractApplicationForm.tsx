@@ -42,6 +42,9 @@ import {
   canCreateApplication,
   PARTNER_BANK_NOTICE,
   upfrontFee,
+  HARVEST_INTERVAL_MONTHS,
+  isHarvestPlan,
+  tenureLabel,
   type AdvanceInput,
 } from '@/lib/domain/financing-plans';
 import { dbMoneyToPaisa } from '@/lib/domain/balances';
@@ -115,6 +118,7 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
   const product = activeProducts.find((p) => p.product_id === productId);
   const availablePlans = product ? plansForCategory(plans, product.category) : [];
   const plan = availablePlans.find((p) => p.plan_id === planId);
+  const harvest = !!plan && isHarvestPlan(plan);
   const productFields = product ? productDealFields(product) : null;
   const cashPrice = productFields?.cashPrice ?? null;
   const advance = parseAdvance(advanceMode, advanceValue);
@@ -419,7 +423,7 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
             <SelectTrigger id="months"><SelectValue placeholder="Months" /></SelectTrigger>
             <SelectContent>
               {[...(plan?.allowed_months ?? [])].sort((a, b) => a - b).map((m) => (
-                <SelectItem key={m} value={String(m)}>{m} months</SelectItem>
+                <SelectItem key={m} value={String(m)}>{tenureLabel(plan ?? {}, m)}</SelectItem>
               ))}
             </SelectContent>
           </Select>
@@ -448,7 +452,7 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
               <thead>
                 <tr className="text-left text-muted-foreground">
                   <th className="py-1 pr-3">Tenure</th>
-                  <th className="py-1 pr-3">Monthly</th>
+                  <th className="py-1 pr-3">{harvest ? 'Per payment' : 'Monthly'}</th>
                   <th className="py-1 pr-3">Total on installments</th>
                   <th className="py-1 pr-3">Markup</th>
                   <th className="py-1"><span className="sr-only">Action</span></th>
@@ -457,7 +461,7 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
               <tbody>
                 {options.map(({ installmentCount, result }) => (
                   <tr key={installmentCount} className={installmentCount === months ? 'bg-muted' : ''}>
-                    <td className="py-1 pr-3">{installmentCount} months</td>
+                    <td className="py-1 pr-3">{tenureLabel(plan ?? {}, installmentCount)}</td>
                     {result.ok ? (
                       <>
                         <td className="py-1 pr-3">
@@ -472,7 +476,7 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
                             type="button"
                             variant="ghost"
                             size="sm"
-                            aria-label={`Choose ${installmentCount} months`}
+                            aria-label={`Choose ${tenureLabel(plan ?? {}, installmentCount)}`}
                             onClick={() => setMonths(installmentCount)}
                           >
                             Choose
@@ -510,12 +514,12 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
             <Row label="Total on installments" value={formatPkr(quote.installmentPrice)} />
             {quote.upfrontFee > 0 && <Row label="File/processing fee" value={formatPkr(quote.upfrontFee)} />}
             <Row label="Due at signing" value={formatPkr(quote.dueAtSigning)} strong />
-            <Row label="Monthly installment" value={formatPkr(quote.regularInstallment)} strong />
+            <Row label={harvest ? 'Each harvest payment (every 6 months)' : 'Monthly installment'} value={formatPkr(quote.regularInstallment)} strong />
             <Row label="Final installment" value={formatPkr(quote.finalInstallment)} />
             <Row
-              label="Installment-to-income"
+              label={harvest ? 'Installment-to-income (monthly equivalent)' : 'Installment-to-income'}
               value={customer?.monthly_income
-                ? `${((quote.regularInstallment / 100 / customer.monthly_income) * 100).toFixed(1)}%`
+                ? `${((quote.regularInstallment / 100 / (harvest ? HARVEST_INTERVAL_MONTHS : 1) / customer.monthly_income) * 100).toFixed(1)}%`
                 : 'Not assessed (no income on file)'}
             />
 

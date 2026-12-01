@@ -48,6 +48,17 @@ describe('public installment demo', () => {
     expect(screen.getByText('Land record (fard) or lease agreement')).toBeTruthy();
   });
 
+  it('offers farmers a harvest plan paid every 6 months', () => {
+    render(<InstallmentDemo />);
+    tab(/Solar tubewell/);
+    product(/10 HP submersible/);
+    fireEvent.click(screen.getByRole('button', { name: /Tubewell harvest plan/ }));
+    expect(screen.getByText('Qist after each harvest')).toBeTruthy();
+    const tenures = screen.getByText('Tenure').parentElement as HTMLElement;
+    expect(within(tenures).getByRole('button', { name: /4 harvests/ })).toBeTruthy();
+    expect(screen.getByText(/paid every 6 months after harvest/)).toBeTruthy();
+  });
+
   it('marks partner-bank solar plans as estimates', () => {
     render(<InstallmentDemo />);
     tab(/Solar home/);

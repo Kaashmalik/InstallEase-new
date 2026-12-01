@@ -9,7 +9,9 @@
  *     installment_price     — total price on installments (cash 32,000 → 45,000)
  *     percent_of_cash_price — charge = cash price × rate
  *     percent_of_balance    — charge = (cash price − advance) × rate
- *     flat_monthly_percent  — charge = balance × rate × months (monthly only)
+ *     flat_monthly_percent  — charge = balance × rate × months of the term
+ *                             (monthly, or harvest: every 6 months, where the
+ *                             term is payments × 6 months)
  *     reducing_balance_monthly — bank-style amortization: rate per month on the
  *                             outstanding balance; equal installments (EMI),
  *                             interest falls each month (monthly only)
@@ -41,7 +43,11 @@ export const FINANCING_METHODS = [
   'reducing_balance_monthly',
 ] as const;
 export type FinancingMethod = (typeof FINANCING_METHODS)[number];
-export type Frequency = 'monthly' | 'weekly' | 'every_14_days';
+export type Frequency = 'monthly' | 'weekly' | 'every_14_days' | 'every_6_months';
+export const FREQUENCIES: readonly Frequency[] = ['monthly', 'weekly', 'every_14_days', 'every_6_months'];
+
+/** Months between payments for month-based frequencies (harvest = Rabi/Kharif, every 6 months). */
+export const MONTHS_PER_PAYMENT: Partial<Record<Frequency, number>> = { monthly: 1, every_6_months: 6 };
 
 /** Methods whose charge comes from `rateBasisPoints`. */
 export const RATE_METHODS: readonly FinancingMethod[] =
@@ -49,6 +55,12 @@ export const RATE_METHODS: readonly FinancingMethod[] =
 
 /** Methods that are only defined for monthly installments. */
 export const MONTHLY_ONLY_METHODS: readonly FinancingMethod[] = ['flat_monthly_percent', 'reducing_balance_monthly'];
+
+/** Frequencies each method supports when it is not limited to monthly. */
+function frequencyAllowed(method: FinancingMethod, frequency: Frequency): boolean {
+  if (method === 'flat_monthly_percent') return MONTHS_PER_PAYMENT[frequency] !== undefined;
+  return !MONTHLY_ONLY_METHODS.includes(method) || frequency === 'monthly';
+}
 
 /** Rounding units a plan may choose: exact paisa, Rs 1, 5, 10, 50, 100. */
 export const ROUNDING_UNITS: readonly Paisa[] = [1, 100, 500, 1000, 5000, 10000];
@@ -269,6 +281,7 @@ export function scheduleDates(firstDueDate: string, count: number, frequency: Fr
       case 'monthly': return formatDate(addMonths(first, index));
       case 'weekly': return formatDate(addDays(first, index * 7));
       case 'every_14_days': return formatDate(addDays(first, index * 14));
+      case 'every_6_months': return formatDate(addMonths(first, index * 6));
     }
   });
 }
@@ -327,7 +340,8 @@ function chargeFor(input: QuoteInput, principal: Paisa): Paisa {
     case 'installment_price': return (input.installmentPrice ?? 0) - input.cashPrice;
     case 'percent_of_cash_price': return mulDivRound(input.cashPrice, rate, 10_000);
     case 'percent_of_balance': return mulDivRound(principal, rate, 10_000);
-    case 'flat_monthly_percent': return mulDivRound(principal, rate * input.installmentCount, 10_000);
+    case 'flat_monthly_percent':
+      return mulDivRound(principal, rate * input.installmentCount * (MONTHS_PER_PAYMENT[input.frequency] ?? 1), 10_000);
     case 'reducing_balance_monthly':
       return amortize(principal, rate, input.installmentCount, input.roundingUnit ?? 1)?.charge ?? 0;
   }
@@ -352,8 +366,7 @@ export function validateQuoteInput(input: QuoteInput, limits: QuoteLimits = DEFA
   if (!(FINANCING_METHODS as readonly string[]).includes(input.method)) {
     errors.push({ field: 'method', code: 'INVALID_METHOD' });
   }
-  if (!['monthly', 'weekly', 'every_14_days'].includes(input.frequency) ||
-    (MONTHLY_ONLY_METHODS.includes(input.method) && input.frequency !== 'monthly')) {
+  if (!FREQUENCIES.includes(input.frequency) || !frequencyAllowed(input.method, input.frequency)) {
     errors.push({ field: 'frequency', code: 'INVALID_FREQUENCY' });
   }
   if (typeof input.firstDueDate !== 'string' || !parseCalendarDate(input.firstDueDate)) {

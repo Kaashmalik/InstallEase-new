@@ -70,6 +70,7 @@ Each case below names where it is enforced and which test proves it. "Browser" p
 | Appliances | Type, capacity, inverter, AC/DC (solar), warranty, inclusions | `attributes.appliance_type` etc.; shown on the form, settings and export | Covered |
 | | Dealer formula: 20–25% advance + 3.5–4% per month flat | `flat_monthly_percent` plan | Covered |
 | | High-value items (e.g. above Rs 100,000) need post-dated cheques | Plan `high_value_amount` / `high_value_cheques`; form, route and DB trigger | Covered |
+| Harvest installments | Tubewell farmers pay after each Rabi/Kharif crop | Plan "Payments: every 6 months"; tenures are numbers of payments; flat rate charged for every month of the term (10 HP, 30% advance, 4 payments: markup Rs 487,200, Rs 375,550 per payment); reducing balance and price lists stay monthly; DB re-derives the charge | Covered |
 | Solar operations | Shop's own tariff, generation per kW and pump panel factor | `shop_solar_settings`; Settings → Financing → Solar sizing | Covered |
 | | Installation tracking: survey → installed → net metering applied/approved → handover | `solar_installations` + status log; staff page `/shop/installations`; customer sees progress and the shop's note in the portal | Covered |
 | Demo | Customer-facing walkthrough | Public `/demo`: category → product → plan → advance slider → tenure, animated quote, balance chart, paperwork and edge cases; runs the real engine on illustrative data | Covered |
@@ -88,7 +89,7 @@ These need product, finance or legal decisions first (see the [decision register
 6. **PTA tax for non-PTA phones** — only the status is recorded; any tax is the customer's or shop's process.
 7. **Cheque register** — cheque numbers, banks and bounces.
 8. **Credit checks and affordability policy** — the form shows installment-to-income but makes no decision.
-9. **Crop-cycle (harvest) installments** for tubewells — e.g. two payments a year — are not offered; plans are monthly.
+9. **Collections for harvest plans**: reminders and late fees still assume monthly timing.
 10. **Solar warranties and service visits** are not tracked.
 11. **Urdu for the signed-in app** (the public demo is translated), multi-branch shops, and the assistant itself.
 

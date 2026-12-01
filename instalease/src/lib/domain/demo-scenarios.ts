@@ -188,6 +188,23 @@ export const DEMO_PLANS = {
     documents_required: ['Customer CNIC copy', 'Guarantor CNIC copy', 'Land record (fard) or lease agreement'],
     post_dated_cheques_required: 2,
   }),
+  // Farmers paid after each crop: one qist every 6 months (Rabi/Kharif);
+  // 2% markup for every month of the term (4 payments = 24 months = 48%).
+  tubewellHarvest: plan({
+    plan_id: 'a7a00000-0000-4000-8000-0000000000ab',
+    name: 'Tubewell harvest plan (pay every 6 months)',
+    category: 'solar',
+    pricing_method: 'flat_monthly_percent',
+    rate_basis_points: 200,
+    allowed_months: [2, 3, 4],
+    payment_interval_months: 6,
+    min_advance_basis_points: 3000,
+    max_charge_basis_points: 5000,
+    rounding_unit_paisa: 1000,
+    guarantors_required: 1,
+    documents_required: ['Customer CNIC copy', 'Guarantor CNIC copy', 'Land record (fard) or lease agreement'],
+    post_dated_cheques_required: 2,
+  }),
 } satisfies Record<string, FinancingPlan>;
 
 export const DEMO_PRODUCTS = {

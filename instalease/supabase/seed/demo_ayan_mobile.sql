@@ -5,7 +5,7 @@
 --   illustrative, not market quotes. NEVER load into production.
 -- * Mirrors src/lib/domain/demo-scenarios.ts; the golden tests in
 --   src/__tests__/financing-scenarios.test.ts check the same numbers.
--- * Requires migrations up to 20261202150000_tubewell_appliances.sql.
+-- * Requires migrations up to 20261202170000_harvest_installments.sql.
 -- * Re-runnable: fixed IDs with ON CONFLICT DO NOTHING.
 --
 --   psql "$STAGING_DB_URL" -v ON_ERROR_STOP=1 -f supabase/seed/demo_ayan_mobile.sql
@@ -128,6 +128,17 @@ INSERT INTO public.financing_plans (plan_id, shop_id, name, category, pricing_me
     'Solar tubewell (2% per month flat)', 'solar', 'flat_monthly_percent', 200,
     '{6,12,18,24}', 3000, 0, 5000, 1000, 1,
     '{"Customer CNIC copy","Guarantor CNIC copy","Land record (fard) or lease agreement"}', 2, NULL, 0)
+ON CONFLICT (plan_id) DO NOTHING;
+
+-- Tubewell harvest plan: one qist every 6 months (after Rabi/Kharif), 2% for
+-- every month of the term (4 payments = 24 months = 48% of the balance).
+INSERT INTO public.financing_plans (plan_id, shop_id, name, category, pricing_method, rate_basis_points,
+  allowed_months, payment_interval_months, min_advance_basis_points, max_charge_basis_points, rounding_unit_paisa,
+  guarantors_required, documents_required, post_dated_cheques_required) VALUES
+  ('a7a00000-0000-4000-8000-0000000000ab', 'a7a00000-0000-4000-8000-000000000001',
+    'Tubewell harvest plan (pay every 6 months)', 'solar', 'flat_monthly_percent', 200,
+    '{2,3,4}', 6, 3000, 5000, 1000, 1,
+    '{"Customer CNIC copy","Guarantor CNIC copy","Land record (fard) or lease agreement"}', 2)
 ON CONFLICT (plan_id) DO NOTHING;
 
 -- Customers and guarantors (fictitious) -------------------------------------
