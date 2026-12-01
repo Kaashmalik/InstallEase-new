@@ -16,8 +16,8 @@ BEGIN;
 -- Test harness (temporary, dropped with the transaction)
 -- ---------------------------------------------------------------------------
 CREATE TEMP TABLE results (id serial, label text, passed boolean, detail text);
-GRANT SELECT, INSERT ON results TO anon, authenticated;
-GRANT USAGE ON SEQUENCE results_id_seq TO anon, authenticated;
+GRANT SELECT, INSERT ON results TO anon, authenticated, service_role;
+GRANT USAGE ON SEQUENCE results_id_seq TO anon, authenticated, service_role;
 
 -- Impersonate an API caller. Pass NULL for an anonymous request.
 CREATE FUNCTION pg_temp.act(p_uid uuid) RETURNS void LANGUAGE plpgsql AS $$
@@ -269,32 +269,41 @@ SELECT pg_temp.expect_no_access('ACC-08 inactive admin cannot read payments', 'S
 RESET ROLE;
 
 -- ---------------------------------------------------------------------------
--- Notification provider credentials are write-only for API roles.
+-- Notification provider credentials: server-only store, set via RPC.
 -- ---------------------------------------------------------------------------
-INSERT INTO public.notification_settings (shop_id, whatsapp_api_key, sms_api_key)
-VALUES (:SHOPA, 'wa-secret', NULL)
-ON CONFLICT (shop_id) DO UPDATE SET whatsapp_api_key = 'wa-secret', sms_api_key = NULL;
+INSERT INTO public.notification_settings (shop_id) VALUES (:SHOPA) ON CONFLICT (shop_id) DO NOTHING;
 
 SELECT pg_temp.act(:OA);
-SELECT pg_temp.expect_error('SECRET owner cannot read WhatsApp API key',
-  'SELECT whatsapp_api_key FROM public.notification_settings');
-SELECT pg_temp.expect_error('SECRET owner cannot read SMS API key',
-  'SELECT sms_api_key FROM public.notification_settings');
-SELECT pg_temp.expect_value('SECRET owner can read non-secret settings',
-  format('SELECT whatsapp_enabled::text FROM public.notification_settings WHERE shop_id = %L', :SHOPA), 'false');
-SELECT pg_temp.expect_rows('SECRET owner can replace an API key',
-  format('UPDATE public.notification_settings SET sms_api_key = %L WHERE shop_id = %L', 'sms-secret', :SHOPA), 1);
+SELECT pg_temp.expect_value('SECRET owner can set a WhatsApp key via RPC',
+  format('SELECT %L FROM (SELECT public.set_notification_credential(%L, %L, %L)) s', 'ok', :SHOPA, 'whatsapp', 'wa-secret'), 'ok');
+SELECT pg_temp.expect_value('SECRET owner can set then clear an SMS key',
+  format('SELECT %L FROM (SELECT public.set_notification_credential(%L, %L, %L), public.set_notification_credential(%L, %L, NULL)) s',
+    'ok', :SHOPA, 'sms', 'sms-secret', :SHOPA, 'sms'), 'ok');
 SELECT pg_temp.expect_value('SECRET owner sees configured flags only',
   format('SELECT whatsapp_configured::text || sms_configured::text FROM public.notification_credentials_status(%L)', :SHOPA),
-  'truetrue');
+  'truefalse');
+SELECT pg_temp.expect_error('SECRET owner cannot read the credential store',
+  'SELECT secret FROM public.notification_credentials');
+SELECT pg_temp.expect_error('SECRET owner cannot write the credential store directly',
+  format('INSERT INTO public.notification_credentials (shop_id, channel, secret) VALUES (%L, %L, %L)', :SHOPA, 'sms', 'x'));
+SELECT pg_temp.expect_error('SECRET owner cannot read legacy WhatsApp key column',
+  'SELECT whatsapp_api_key FROM public.notification_settings');
+SELECT pg_temp.expect_error('SECRET legacy inline key columns stay empty',
+  format('UPDATE public.notification_settings SET sms_api_key = %L WHERE shop_id = %L', 'inline', :SHOPA), '23514');
+SELECT pg_temp.expect_value('SECRET owner can read non-secret settings',
+  format('SELECT whatsapp_enabled::text FROM public.notification_settings WHERE shop_id = %L', :SHOPA), 'false');
 RESET ROLE;
 
 SELECT pg_temp.act(:RA);
+SELECT pg_temp.expect_error('SECRET sales rep cannot set a key',
+  format('SELECT public.set_notification_credential(%L, %L, %L)', :SHOPA, 'sms', 'x'));
 SELECT pg_temp.expect_value('SECRET sales rep gets no credential status',
   format('SELECT count(*)::text FROM public.notification_credentials_status(%L)', :SHOPA), '0');
 RESET ROLE;
 
 SELECT pg_temp.act(:OB);
+SELECT pg_temp.expect_error('SECRET other-shop owner cannot set a key',
+  format('SELECT public.set_notification_credential(%L, %L, %L)', :SHOPA, 'whatsapp', 'x'));
 SELECT pg_temp.expect_value('SECRET other-shop owner gets no credential status',
   format('SELECT count(*)::text FROM public.notification_credentials_status(%L)', :SHOPA), '0');
 RESET ROLE;
@@ -302,6 +311,12 @@ RESET ROLE;
 SELECT pg_temp.act(NULL);
 SELECT pg_temp.expect_error('SECRET anonymous cannot call credential status',
   format('SELECT 1 FROM public.notification_credentials_status(%L)', :SHOPA));
+RESET ROLE;
+
+SET LOCAL ROLE service_role;
+SELECT pg_temp.expect_value('SECRET server role can read the stored key',
+  format('SELECT secret FROM public.notification_credentials WHERE shop_id = %L AND channel = %L', :SHOPA, 'whatsapp'),
+  'wa-secret');
 RESET ROLE;
 
 -- ---------------------------------------------------------------------------

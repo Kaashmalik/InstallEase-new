@@ -40,9 +40,9 @@ interface NotificationSettings {
 }
 
 /**
- * Provider API keys are write-only for browser sessions: the database grants
- * SELECT on these columns only, and `notification_credentials_status` reports
- * whether a key is configured without revealing it.
+ * Provider API keys live in a server-only store. The browser sets or clears a
+ * key through `set_notification_credential` and learns only whether one is
+ * configured (`notification_credentials_status`); it never reads a key back.
  */
 const SETTINGS_COLUMNS = [
   'setting_id', 'shop_id',
@@ -57,8 +57,19 @@ interface CredentialStatus {
   sms_configured: boolean;
 }
 
+type CredentialChannel = 'whatsapp' | 'sms';
+
 /** New keys typed by the user; empty means "keep the stored key". */
-const EMPTY_KEYS = { whatsapp_api_key: '', sms_api_key: '' };
+const EMPTY_KEYS: Record<CredentialChannel, string> = { whatsapp: '', sms: '' };
+
+async function setCredential(shopId: string, channel: CredentialChannel, secret: string | null) {
+  const { error } = await supabase.rpc('set_notification_credential', {
+    p_shop_id: shopId,
+    p_channel: channel,
+    p_secret: secret,
+  });
+  if (error) throw error;
+}
 
 const defaultSettings: Partial<NotificationSettings> = {
   whatsapp_enabled: false,
@@ -148,16 +159,9 @@ export default function NotificationSettingsPage() {
     
     setSaving(true);
     try {
-      // Keys are sent only when replaced; blank inputs keep the stored key.
-      const keyUpdates = Object.fromEntries(
-        Object.entries(newKeys)
-          .map(([column, value]) => [column, value.trim()])
-          .filter(([, value]) => value !== ''),
-      );
       const { error } = await supabase
         .from('notification_settings')
         .update({
-          ...keyUpdates,
           whatsapp_enabled: settings.whatsapp_enabled,
           whatsapp_phone_number: settings.whatsapp_phone_number || null,
           sms_enabled: settings.sms_enabled,
@@ -175,6 +179,12 @@ export default function NotificationSettingsPage() {
 
       if (error) throw error;
 
+      // Keys are sent only when replaced; blank inputs keep the stored key.
+      for (const channel of Object.keys(newKeys) as CredentialChannel[]) {
+        const secret = newKeys[channel].trim();
+        if (secret) await setCredential(profile.shop_id, channel, secret);
+      }
+
       setNewKeys(EMPTY_KEYS);
       await queryClient.invalidateQueries({ queryKey: ['notification-credentials-status', shopId] });
       alert('Settings saved successfully!');
@@ -184,6 +194,17 @@ export default function NotificationSettingsPage() {
       alert(`Error: ${err.message || 'Failed to save settings'}`);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleRemoveKey = async (channel: CredentialChannel) => {
+    if (!profile?.shop_id || !confirm('Remove the saved key? Messages on this channel will stop until a new key is saved.')) return;
+    try {
+      await setCredential(profile.shop_id, channel, null);
+      await queryClient.invalidateQueries({ queryKey: ['notification-credentials-status', shopId] });
+    } catch (error: unknown) {
+      console.error('Error removing key:', error);
+      alert('Failed to remove the key');
     }
   };
 
@@ -251,12 +272,22 @@ export default function NotificationSettingsPage() {
                 <Input
                   type="password"
                   autoComplete="off"
-                  value={newKeys.whatsapp_api_key}
-                  onChange={(e) => setNewKeys({ ...newKeys, whatsapp_api_key: e.target.value })}
+                  value={newKeys.whatsapp}
+                  onChange={(e) => setNewKeys({ ...newKeys, whatsapp: e.target.value })}
                   placeholder={credentialStatus?.whatsapp_configured
                     ? 'Key saved — enter a new key to replace it'
                     : 'Enter your WhatsApp API key'}
                 />
+                {credentialStatus?.whatsapp_configured && (
+                  <Button
+                    type="button"
+                    variant="link"
+                    className="h-auto px-0 text-xs text-red-600"
+                    onClick={() => handleRemoveKey('whatsapp')}
+                  >
+                    Remove saved key
+                  </Button>
+                )}
                 <p className="text-xs text-gray-500 mt-1">
                   Get your API key from WhatsApp Business Platform or providers like Twilio, MessageBird
                 </p>
@@ -324,12 +355,22 @@ export default function NotificationSettingsPage() {
                 <Input
                   type="password"
                   autoComplete="off"
-                  value={newKeys.sms_api_key}
-                  onChange={(e) => setNewKeys({ ...newKeys, sms_api_key: e.target.value })}
+                  value={newKeys.sms}
+                  onChange={(e) => setNewKeys({ ...newKeys, sms: e.target.value })}
                   placeholder={credentialStatus?.sms_configured
                     ? 'Key saved — enter a new key to replace it'
                     : 'Enter your SMS API key'}
                 />
+                {credentialStatus?.sms_configured && (
+                  <Button
+                    type="button"
+                    variant="link"
+                    className="h-auto px-0 text-xs text-red-600"
+                    onClick={() => handleRemoveKey('sms')}
+                  >
+                    Remove saved key
+                  </Button>
+                )}
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">

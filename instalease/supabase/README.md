@@ -43,3 +43,9 @@ Verified locally: the legacy schema passes 17/42 checks; after the migration it 
 Revokes table-level `SELECT` on `notification_settings` and re-grants only non-secret columns to `authenticated`, so WhatsApp/SMS API keys can be written but never read back by a browser session. `notification_credentials_status(shop_id)` returns configured/not-configured flags to shop admins and owners only. Columns added to the table later stay unreadable until granted explicitly. Interim control: keys should move to server-only storage read by a trusted sender before messaging is enabled.
 
 Verified locally (PGlite, 1 December 2026): with both migrations the suite passes 50/50; on the legacy schema 6 of the 8 new credential checks fail as expected.
+
+## `20261201130000_notification_credentials_store.sql`
+
+Moves provider keys into `notification_credentials`, which has no privileges for `anon`/`authenticated` (read/write only by `service_role`). Shop admins/owners set or clear a key with `set_notification_credential(shop_id, channel, secret)`; blank/NULL clears it. Existing keys are copied, the legacy `*_api_key` columns are cleared, and a `CHECK` keeps them empty (drop the columns in a later migration once staging is verified). A server-side sender must read keys with the service role; nothing sends messages yet.
+
+Verified locally: suite 56/56 after migrations; a separate PGlite run confirmed a pre-existing key is copied and the legacy columns are cleared.
