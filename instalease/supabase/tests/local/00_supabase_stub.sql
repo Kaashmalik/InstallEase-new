@@ -39,6 +39,9 @@ CREATE TABLE storage.objects (id uuid PRIMARY KEY, bucket_id text, name text, ow
 ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
 CREATE FUNCTION storage.foldername(name text) RETURNS text[]
 LANGUAGE sql IMMUTABLE AS $$ SELECT string_to_array(name, '/'); $$;
+-- As on Supabase, API roles hold table grants on storage and RLS decides access.
+GRANT SELECT ON storage.buckets TO anon, authenticated, service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON storage.objects TO anon, authenticated, service_role;
 
 -- Supabase's default privileges: API roles get table/function grants and RLS
 -- decides access.

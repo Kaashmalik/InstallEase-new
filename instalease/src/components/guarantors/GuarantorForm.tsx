@@ -14,7 +14,8 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { guarantorSchema, type GuarantorFormData } from '@/lib/validations/guarantor';
 import { useCreateGuarantor, useUpdateGuarantor, useGuarantors } from '@/hooks/use-guarantors';
 import SignatureCanvas from 'react-signature-canvas';
-import { supabase } from '@/lib/supabase/client';
+import { uploadPrivateDocument } from '@/lib/supabase/documents';
+import { useAuthStore } from '@/store/auth-store';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -42,6 +43,7 @@ export function GuarantorForm({ customerId, guarantorId, onSuccess }: GuarantorF
   const signatureRef = useRef<SignatureCanvas>(null);
 
   const { data: guarantors } = useGuarantors(customerId);
+  const shopId = useAuthStore((state) => state.profile?.shop_id ?? null);
   const existingGuarantor = guarantors?.find((g) => g.guarantor_id === guarantorId);
   const signatureData = signatureDraft !== undefined
     ? signatureDraft
@@ -93,7 +95,7 @@ export function GuarantorForm({ customerId, guarantorId, onSuccess }: GuarantorF
   };
 
   /**
-   * Upload signature to Supabase Storage
+   * Upload the signature to the private bucket; returns the object path to store.
    */
   const uploadSignature = async (signatureDataUrl: string): Promise<string> => {
     setIsUploadingSignature(true);
@@ -102,21 +104,8 @@ export function GuarantorForm({ customerId, guarantorId, onSuccess }: GuarantorF
       const response = await fetch(signatureDataUrl);
       const blob = await response.blob();
 
-      const fileName = `signatures/${Date.now()}_${guarantorId || 'new'}.png`;
-      const { error: uploadError } = await supabase.storage
-        .from('guarantor-signatures')
-        .upload(fileName, blob, {
-          cacheControl: '3600',
-          upsert: false,
-        });
-
-      if (uploadError) throw uploadError;
-
-      const {
-        data: { publicUrl },
-      } = supabase.storage.from('guarantor-signatures').getPublicUrl(fileName);
-
-      return publicUrl;
+      if (!shopId) throw new Error('No shop is associated with this account');
+      return await uploadPrivateDocument('guarantor-signatures', shopId, 'signatures', blob);
     } finally {
       setIsUploadingSignature(false);
     }

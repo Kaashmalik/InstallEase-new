@@ -54,6 +54,7 @@ Security, accurate balances, receipts, essential servicing, customer statements,
 | UX-BASE-01 | Repair the customer-dialog open/close defect and add regression coverage | Implemented; three targeted regressions, full tests, type/build, lint, and local smoke pass |
 | SEC-SECRET-01 | Stop returning notification provider API keys to browser sessions | Server-only `notification_credentials` store + set/status RPCs, page saves via RPC; PGlite 56/56; not applied to any hosted database |
 | PORTAL-01 | Replace `customer_id = auth.uid()` portal access with staff-verified links | `customer_accounts` + link/revoke RPCs, portal reads linked records only, staff "Portal access" dialog; PGlite 69/69; not applied to any hosted database |
+| PRIV-01 | Private documents with tenant folders and signed URLs | Migration + storage policies, uploads store paths, super-admin slip viewer signs URLs; PGlite 84/84, 7 unit tests; not applied to any hosted database |
 | FIN-BAL-01 | Net partial payments out of displayed balances | Pure paisa module + 10 unit tests; display aid only, not the PAY-01 ledger |
 
 ## Review baseline — 30 November 2026

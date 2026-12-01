@@ -14,7 +14,8 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { customerSchema, type CustomerFormData } from '@/lib/validations/customer';
 import { useCreateCustomer, useUpdateCustomer, useCustomer } from '@/hooks/use-customers';
 import { processCNICImage } from '@/lib/utils/ocr';
-import { supabase } from '@/lib/supabase/client';
+import { uploadPrivateDocument } from '@/lib/supabase/documents';
+import { useAuthStore } from '@/store/auth-store';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -46,6 +47,7 @@ export function CustomerForm({ customerId, onSuccess }: CustomerFormProps) {
   }>({ customerId });
 
   const { data: existingCustomer } = useCustomer(customerId || null);
+  const shopId = useAuthStore((state) => state.profile?.shop_id ?? null);
   const createCustomer = useCreateCustomer();
   const updateCustomer = useUpdateCustomer();
 
@@ -111,28 +113,10 @@ export function CustomerForm({ customerId, onSuccess }: CustomerFormProps) {
         });
       }
 
-      // Upload image to Supabase Storage
+      // Upload to the private bucket under this shop's folder; store the path.
+      if (!shopId) throw new Error('No shop is associated with this account');
       setUploadingImages(true);
-      const fileExt = file.name.split('.').pop();
-      const fileName = `${Date.now()}_${type}.${fileExt}`;
-      const filePath = `customers/cnic/${fileName}`;
-
-      const { error: uploadError } = await supabase.storage
-        .from('customer-documents')
-        .upload(filePath, file, {
-          cacheControl: '3600',
-          upsert: false,
-        });
-
-      if (uploadError) {
-        console.error('Upload error:', uploadError);
-        throw uploadError;
-      }
-
-      // Get public URL
-      const {
-        data: { publicUrl },
-      } = supabase.storage.from('customer-documents').getPublicUrl(filePath);
+      const objectPath = await uploadPrivateDocument('customer-documents', shopId, 'customers', file);
 
       if (type === 'front') {
         setValue('cnic_front_image', file);
@@ -142,7 +126,7 @@ export function CustomerForm({ customerId, onSuccess }: CustomerFormProps) {
       }
       setUploadedImages(current => ({
         ...(current.customerId === customerId ? current : { customerId }),
-        [type]: publicUrl,
+        [type]: objectPath,
       }));
     } catch (error) {
       console.error('OCR/Upload error:', error);
@@ -311,7 +295,7 @@ export function CustomerForm({ customerId, onSuccess }: CustomerFormProps) {
           <Input
             id="cnic_front_image"
             type="file"
-            accept="image/*"
+            accept="image/jpeg,image/png,image/webp"
             disabled={isProcessingOCR || uploadingImages}
             onChange={(e) => {
               const file = e.target.files?.[0];
@@ -340,7 +324,7 @@ export function CustomerForm({ customerId, onSuccess }: CustomerFormProps) {
           <Input
             id="cnic_back_image"
             type="file"
-            accept="image/*"
+            accept="image/jpeg,image/png,image/webp"
             disabled={isProcessingOCR || uploadingImages}
             onChange={(e) => {
               const file = e.target.files?.[0];

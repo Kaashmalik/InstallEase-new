@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase/client';
 import { useAuthStore } from '@/store/auth-store';
+import { uploadPrivateDocument } from '@/lib/supabase/documents';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -50,7 +51,7 @@ export default function ApplyShopPage() {
   const [step, setStep] = useState(1); // 1: Form, 2: Plan Selection, 3: Payment
   const [selectedPlan, setSelectedPlan] = useState<string>('basic');
   const [uploadingSlip, setUploadingSlip] = useState(false);
-  const [paymentSlipUrl, setPaymentSlipUrl] = useState<string | null>(null);
+  const [paymentSlipPath, setPaymentSlipPath] = useState<string | null>(null);
   const [submittedAppId, setSubmittedAppId] = useState<string | null>(null);
 
   // Form state
@@ -156,20 +157,9 @@ export default function ApplyShopPage() {
     setUploadingSlip(true);
 
     try {
-      const fileExt = file.name.split('.').pop();
-      const fileName = `${user.id}/${Date.now()}.${fileExt}`;
-
-      const { error: uploadError } = await supabase.storage
-        .from('payment-slips')
-        .upload(fileName, file);
-
-      if (uploadError) throw uploadError;
-
-      const { data: urlData } = supabase.storage
-        .from('payment-slips')
-        .getPublicUrl(fileName);
-
-      setPaymentSlipUrl(urlData.publicUrl);
+      // Private bucket, applicant's own folder; the row stores the object path.
+      const objectPath = await uploadPrivateDocument('payment-slips', user.id, 'slips', file);
+      setPaymentSlipPath(objectPath);
     } catch (error: unknown) {
       const err = error as { message?: string };
       console.error('Error uploading file:', error);
@@ -185,7 +175,7 @@ export default function ApplyShopPage() {
       return;
     }
 
-    if (!paymentSlipUrl) {
+    if (!paymentSlipPath) {
       alert('Please upload your payment slip');
       return;
     }
@@ -231,7 +221,7 @@ export default function ApplyShopPage() {
           bank_name: paymentData.bank_name || null,
           transaction_id: paymentData.transaction_id || null,
           payment_date: paymentData.payment_date,
-          slip_image_url: paymentSlipUrl,
+          slip_image_url: paymentSlipPath,
           notes: paymentData.notes || null,
           status: 'pending',
         });
@@ -720,16 +710,16 @@ export default function ApplyShopPage() {
                     Upload Payment Slip <span className="text-red-500">*</span>
                   </label>
                   <div className={`border-2 border-dashed rounded-lg p-6 text-center ${
-                    paymentSlipUrl ? 'border-green-300 bg-green-50' : 'border-gray-300'
+                    paymentSlipPath ? 'border-green-300 bg-green-50' : 'border-gray-300'
                   }`}>
-                    {paymentSlipUrl ? (
+                    {paymentSlipPath ? (
                       <div className="space-y-2">
                         <div className="text-green-600 text-4xl">✅</div>
                         <p className="text-green-700 font-medium">Payment slip uploaded!</p>
                         <Button 
                           variant="outline" 
                           size="sm"
-                          onClick={() => setPaymentSlipUrl(null)}
+                          onClick={() => setPaymentSlipPath(null)}
                         >
                           Upload Different File
                         </Button>
@@ -776,7 +766,7 @@ export default function ApplyShopPage() {
               <Button 
                 onClick={handleFinalSubmit} 
                 size="lg"
-                disabled={submitting || !paymentSlipUrl}
+                disabled={submitting || !paymentSlipPath}
                 className="bg-green-600 hover:bg-green-700"
               >
                 {submitting ? 'Submitting...' : '✅ Submit Application'}

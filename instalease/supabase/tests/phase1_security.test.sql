@@ -370,6 +370,78 @@ SELECT pg_temp.expect_value('SECRET server role can read the stored key',
 RESET ROLE;
 
 -- ---------------------------------------------------------------------------
+-- PRIV-01: private documents, tenant folders, legacy bridge.
+-- ---------------------------------------------------------------------------
+\set DOCA   '''5a000000-0000-4000-8000-00000000000a/customers/a-front.jpg'''
+\set DOCB   '''5b000000-0000-4000-8000-00000000000b/customers/b-front.jpg'''
+\set LEGACY '''customers/cnic/legacy_front.jpg'''
+\set ORPHAN '''customers/cnic/orphan.jpg'''
+\set SLIPCU '''0000000c-0000-4000-8000-000000000001/slip.png'''
+\set SLIPOA '''0000000a-0000-4000-8000-000000000002/slip.png'''
+
+INSERT INTO storage.objects (id, bucket_id, name) VALUES
+  (gen_random_uuid(), 'customer-documents', :DOCA),
+  (gen_random_uuid(), 'customer-documents', :DOCB),
+  (gen_random_uuid(), 'customer-documents', :LEGACY),
+  (gen_random_uuid(), 'customer-documents', :ORPHAN),
+  (gen_random_uuid(), 'payment-slips', :SLIPCU),
+  (gen_random_uuid(), 'payment-slips', :SLIPOA);
+UPDATE public.customers
+SET cnic_front_image_url = 'https://example.supabase.co/storage/v1/object/public/customer-documents/' || :LEGACY
+WHERE customer_id = :CUSTA2;
+
+SELECT pg_temp.expect_value('PRIV document buckets are private',
+  'SELECT bool_or(public)::text FROM storage.buckets WHERE id IN (''customer-documents'', ''guarantor-signatures'', ''payment-slips'')',
+  'false');
+
+SELECT pg_temp.act(:RA);
+SELECT pg_temp.expect_value('PRIV staff read own shop documents',
+  format('SELECT count(*) FROM storage.objects WHERE name = %L', :DOCA), '1');
+SELECT pg_temp.expect_value('PRIV staff cannot read another shop''s documents',
+  format('SELECT count(*) FROM storage.objects WHERE name = %L', :DOCB), '0');
+SELECT pg_temp.expect_value('PRIV staff read legacy documents their shop references',
+  format('SELECT count(*) FROM storage.objects WHERE name = %L', :LEGACY), '1');
+SELECT pg_temp.expect_value('PRIV unreferenced legacy documents stay hidden',
+  format('SELECT count(*) FROM storage.objects WHERE name = %L', :ORPHAN), '0');
+SELECT pg_temp.expect_rows('PRIV staff upload into own shop folder',
+  format('INSERT INTO storage.objects (id, bucket_id, name) VALUES (gen_random_uuid(), %L, %L)',
+    'customer-documents', :SHOPA || '/customers/new.jpg'), 1);
+SELECT pg_temp.expect_error('PRIV staff cannot upload into another shop folder',
+  format('INSERT INTO storage.objects (id, bucket_id, name) VALUES (gen_random_uuid(), %L, %L)',
+    'customer-documents', :SHOPB || '/customers/x.jpg'));
+SELECT pg_temp.expect_error('PRIV staff cannot upload outside a tenant folder',
+  format('INSERT INTO storage.objects (id, bucket_id, name) VALUES (gen_random_uuid(), %L, %L)',
+    'customer-documents', 'customers/cnic/new.jpg'));
+SELECT pg_temp.expect_rows('PRIV staff cannot delete documents',
+  format('DELETE FROM storage.objects WHERE name = %L', :DOCA), 0);
+RESET ROLE;
+
+SELECT pg_temp.act(:OB);
+SELECT pg_temp.expect_value('PRIV other shop cannot read referenced legacy documents',
+  format('SELECT count(*) FROM storage.objects WHERE name = %L', :LEGACY), '0');
+RESET ROLE;
+
+SELECT pg_temp.act(NULL);
+SELECT pg_temp.expect_no_access('PRIV anonymous cannot read documents or slips',
+  'SELECT 1 FROM storage.objects WHERE bucket_id IN (''customer-documents'', ''payment-slips'')');
+RESET ROLE;
+
+SELECT pg_temp.act(:CU);
+SELECT pg_temp.expect_value('PRIV applicant reads only own payment slips',
+  'SELECT count(*) FROM storage.objects WHERE bucket_id = ''payment-slips''', '1');
+SELECT pg_temp.expect_error('PRIV applicant cannot upload into another user''s slip folder',
+  format('INSERT INTO storage.objects (id, bucket_id, name) VALUES (gen_random_uuid(), %L, %L)',
+    'payment-slips', :OA || '/forged.png'));
+SELECT pg_temp.expect_value('PRIV customer cannot read shop documents',
+  format('SELECT count(*) FROM storage.objects WHERE name = %L', :DOCA), '0');
+RESET ROLE;
+
+SELECT pg_temp.act(:SA);
+SELECT pg_temp.expect_value('PRIV super admin reviews all payment slips',
+  'SELECT count(*) FROM storage.objects WHERE bucket_id = ''payment-slips''', '2');
+RESET ROLE;
+
+-- ---------------------------------------------------------------------------
 -- Report
 -- ---------------------------------------------------------------------------
 \set QUIET off

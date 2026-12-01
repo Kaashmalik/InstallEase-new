@@ -31,6 +31,39 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import Image from 'next/image';
+import { toObjectPath, useSignedDocumentUrl } from '@/lib/supabase/documents';
+
+/** Payment slip from the private bucket via a short-lived signed URL. */
+function SlipPreview({ stored }: { stored: string }) {
+  const { data: url, isLoading, error } = useSignedDocumentUrl('payment-slips', stored);
+  if (isLoading) return <p className="p-8 text-center text-sm text-gray-500">Loading slip…</p>;
+  if (error || !url) {
+    return <p className="p-8 text-center text-sm text-red-600">The payment slip could not be loaded.</p>;
+  }
+  if (toObjectPath('payment-slips', stored)?.toLowerCase().endsWith('.pdf')) {
+    return (
+      <a
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="block p-8 text-center bg-gray-50 hover:bg-gray-100"
+      >
+        📄 Click to view PDF (link expires in 5 minutes)
+      </a>
+    );
+  }
+  return (
+    // unoptimized: private documents must not pass through the shared image cache.
+    <Image
+      src={url}
+      alt="Payment Slip"
+      width={600}
+      height={400}
+      unoptimized
+      className="w-full h-auto max-h-96 object-contain"
+    />
+  );
+}
 
 interface PaymentSlip {
   slip_id: string;
@@ -494,24 +527,7 @@ export default function PaymentVerificationPage() {
               <span className="text-gray-500 text-sm">Payment Slip Image:</span>
               <div className="mt-2 border rounded-lg overflow-hidden">
                 {selectedPayment?.slip_image_url && (
-                  selectedPayment.slip_image_url.endsWith('.pdf') ? (
-                    <a 
-                      href={selectedPayment.slip_image_url} 
-                      target="_blank" 
-                      rel="noopener noreferrer"
-                      className="block p-8 text-center bg-gray-50 hover:bg-gray-100"
-                    >
-                      📄 Click to view PDF
-                    </a>
-                  ) : (
-                    <Image 
-                      src={selectedPayment.slip_image_url} 
-                      alt="Payment Slip"
-                      width={600}
-                      height={400}
-                      className="w-full h-auto max-h-96 object-contain"
-                    />
-                  )
+                  <SlipPreview stored={selectedPayment.slip_image_url} />
                 )}
               </div>
             </div>

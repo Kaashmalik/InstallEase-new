@@ -55,3 +55,11 @@ Verified locally: suite 56/56 after migrations; a separate PGlite run confirmed 
 Adds `customer_accounts`: a customer login sees a customer record (and its contracts, installments and payments) only through an active link. Shop `admin`, `shop_owner` and `credit_manager` create links with `link_customer_account(customer_id, email)` (the email must belong to an active `customer` login) and remove them with `revoke_customer_account(link_id)`; API roles cannot write the table directly. Each customer record has at most one active login. Existing `customer_id = user_id` matches are backfilled as `legacy_id_match` so current portal users keep access; staff should review and revoke any that are not genuine.
 
 Verified locally: suite 69/69 after migrations (13 new portal checks); a separate PGlite run confirmed the legacy backfill.
+
+## `20261201150000_private_documents.sql` (PRIV-01 / F14)
+
+Makes `customer-documents`, `guarantor-signatures` and `payment-slips` private (with size and MIME limits); `avatars` stays public. New objects go under a tenant folder (`{shop_id}/…` for documents and signatures, `{user_id}/…` for slips). Shop staff upload and read only their shop's folder; applicants read and upload only their own slips; super admins read all slips. No API updates or deletes. Older objects stored without a tenant folder stay readable only by staff of the shop whose customer/guarantor row references them. The app stores object paths and shows 5-minute signed URLs (`src/lib/supabase/documents.ts`), still accepting older public-URL values.
+
+**Before applying:** existing `payment_slips.slip_image_url` values are public URLs for a bucket that was already private, so they likely never displayed; the viewer now signs them. Moving legacy objects into tenant folders is an operator task with the Storage API.
+
+Verified locally: suite 84/84 after migrations (15 new storage checks).
