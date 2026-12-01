@@ -18,11 +18,12 @@ import {
   canCreateApplication,
   PARTNER_BANK_NOTICE,
   planProductIssues,
+  postDatedChequesRequired,
   priceListLookup,
   productDealFields,
   quotePlanDeal,
 } from '@/lib/domain/financing-plans';
-import { parseSolarAttributes, solarSiteNotes } from '@/lib/domain/solar';
+import { isTubewell, parseSolarAttributes, solarSiteComplete, solarSiteNotes } from '@/lib/domain/solar';
 import { loadPlanContext, parseAdvance, planDealSchema, readJson, requireStaff } from '@/lib/server/financing';
 
 const applicationSchema = planDealSchema.extend({
@@ -69,9 +70,11 @@ export async function POST(request: NextRequest) {
   if (product.category === 'solar') {
     const specs = parseSolarAttributes(product.attributes);
     if (!specs) problems.push('This solar product has no valid system specs.');
-    if (!body.site || body.site.meterPhase === 'unknown' || body.site.occupancy === 'unknown') {
-      problems.push('Record the customer\'s meter phase and property occupancy for solar.');
-    } else if (specs) {
+    else if (!solarSiteComplete(specs, body.site)) {
+      problems.push(isTubewell(specs)
+        ? 'Record whether the customer owns or leases the land for the tubewell.'
+        : 'Record the customer\'s meter phase and property occupancy for solar.');
+    } else {
       const site = solarSiteNotes(specs, body.site);
       problems.push(...site.blockers);
       solarNotes = site.notes;
@@ -82,8 +85,9 @@ export async function POST(request: NextRequest) {
   }
   const missingDocuments = plan.documents_required.filter((doc) => !body.verification.documentsCollected.includes(doc));
   if (missingDocuments.length) problems.push(`Documents not collected: ${missingDocuments.join(', ')}.`);
-  if (body.verification.postDatedCheques < plan.post_dated_cheques_required) {
-    problems.push(`This plan requires ${plan.post_dated_cheques_required} post-dated cheque(s).`);
+  const chequesRequired = postDatedChequesRequired(plan, productDealFields(product).cashPrice);
+  if (body.verification.postDatedCheques < chequesRequired) {
+    problems.push(`This deal requires ${chequesRequired} post-dated cheque(s).`);
   }
   if (problems.length) return NextResponse.json({ error: problems.join(' ') }, { status: 422 });
 

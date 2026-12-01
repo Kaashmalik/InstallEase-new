@@ -206,6 +206,43 @@ describe('POST /api/contracts', () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
+  const tubewellDeal = {
+    ...aliRedmi,
+    planId: DEMO_PLANS.solarTubewell.plan_id,
+    productId: DEMO_PRODUCTS.tubewell10hpSubmersible.product_id,
+    advance: { mode: 'percent', value: '30' },
+    months: 12,
+    verification: { documentsCollected: DEMO_PLANS.solarTubewell.documents_required, postDatedCheques: 2 },
+    site: { meterPhase: 'unknown', occupancy: 'owner' },
+  };
+
+  it('books a solar tubewell with land occupancy only, and refuses an AC pump without a VFD', async () => {
+    expect((await post(POST, tubewellDeal)).status).toBe(201);
+    expect(rpc.mock.calls[0][1].p_application).toMatchObject({ charge: 24_360_000, post_dated_cheques: 2 });
+
+    const noLand = await post(POST, { ...tubewellDeal, site: { meterPhase: 'unknown', occupancy: 'unknown' } });
+    expect((await noLand.json()).error).toMatch(/owns or leases the land/);
+    const noVfd = await post(POST, { ...tubewellDeal, productId: DEMO_PRODUCTS.tubewell7hpNoVfd.product_id });
+    expect(noVfd.status).toBe(422);
+    expect((await noVfd.json()).error).toMatch(/needs a VFD/);
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it('requires the high-value cheques for an appliance above Rs 100,000', async () => {
+    const washer = {
+      ...aliRedmi,
+      planId: DEMO_PLANS.applianceDealer.plan_id,
+      productId: DEMO_PRODUCTS.frontLoad.product_id,
+      advance: { mode: 'percent', value: '20' },
+      months: 12,
+      verification: { documentsCollected: DEMO_PLANS.applianceDealer.documents_required, postDatedCheques: 0 },
+    };
+    const refused = await post(POST, washer);
+    expect(refused.status).toBe(422);
+    expect((await refused.json()).error).toBe('This deal requires 2 post-dated cheque(s).');
+    expect((await post(POST, { ...washer, verification: { ...washer.verification, postDatedCheques: 2 } })).status).toBe(201);
+  });
+
   it('maps database refusals without leaking internals', async () => {
     rpcResult = { data: null, error: { code: '22023', message: 'The financing plan changed; quote again' } };
     const stale = await post(POST, aliRedmi);

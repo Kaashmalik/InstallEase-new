@@ -33,12 +33,12 @@ import {
   planLimits,
   planOptions,
   planProductIssues,
+  postDatedChequesRequired,
   plansForCategory,
   priceListLookup,
   describePlan,
   PRICING_METHOD_LABELS,
   productDealFields,
-  PTA_LABELS,
   canCreateApplication,
   PARTNER_BANK_NOTICE,
   upfrontFee,
@@ -47,14 +47,16 @@ import {
 import { dbMoneyToPaisa } from '@/lib/domain/balances';
 import { QUOTE_ERROR_MESSAGES, quoteErrorMessages } from '@/lib/domain/quote-messages';
 import {
-  describeSolar,
+  isTubewell,
   parseSolarAttributes,
+  solarSiteComplete,
   solarSiteNotes,
   type MeterPhase,
   type Occupancy,
   type SolarSite,
 } from '@/lib/domain/solar';
 import { SolarSizing } from '@/components/contracts/SolarSizing';
+import { productSpecs } from '@/lib/domain/product-specs';
 import { financingTermsApproved } from '@/lib/feature-flags';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -122,7 +124,7 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
   const selected = options.find((option) => option.installmentCount === months);
   const quote = selected?.result.ok ? selected.result.quote : null;
   const guarantorsRequired = plan?.guarantors_required ?? 0;
-  const chequesRequired = plan?.post_dated_cheques_required ?? 0;
+  const chequesRequired = plan && product ? postDatedChequesRequired(plan, dbMoneyToPaisa(product.cash_price)) : plan?.post_dated_cheques_required ?? 0;
   const chequeCount = /^\d{1,2}$/.test(postDatedCheques) ? Number(postDatedCheques) : 0;
   const missingDocuments = plan ? plan.documents_required.filter((doc) => !documentsCollected.includes(doc)) : [];
   const customer = customers?.find((c) => c.customer_id === customerId);
@@ -134,7 +136,8 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
 
   // Solar: specs, site questions and eligibility.
   const solarSpecs = product?.category === 'solar' ? parseSolarAttributes(product.attributes) : null;
-  const siteKnown = site.meterPhase !== 'unknown' && site.occupancy !== 'unknown';
+  const tubewell = !!solarSpecs && isTubewell(solarSpecs);
+  const siteKnown = !!solarSpecs && solarSiteComplete(solarSpecs, site);
   const solarCheck = solarSpecs && plan
     ? solarSiteNotes(solarSpecs, site, { bankFinanced: plan.financed_by === 'partner_bank' })
     : null;
@@ -281,16 +284,19 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
               signing (not financed)
             </p>
           )}
-          {product?.category === 'mobile' && <p>Handset: {PTA_LABELS[product.pta_status]}</p>}
           {plan.islamic_mode && (
             <p>Islamic plan: the sale price is fixed when the agreement is signed.</p>
           )}
-          {solarSpecs && (
-            <p>
-              System: {describeSolar(solarSpecs)}
-              {solarSpecs.ideal_load && ` · Suits: ${solarSpecs.ideal_load}`}
-            </p>
-          )}
+          {product && (() => {
+            const specs = productSpecs(product);
+            if (!specs.description) return null;
+            return (
+              <p>
+                {product.category === 'mobile' ? specs.description : `${solarSpecs ? 'System' : 'Item'}: ${specs.description}`}
+                {specs.notes.map((note) => ` · ${note}`).join('')}
+              </p>
+            );
+          })()}
         </div>
       )}
 
@@ -302,9 +308,9 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
 
       {solarSpecs && (
         <fieldset className="space-y-2 rounded-md border p-3">
-          <legend className="px-1 text-sm font-medium">Solar site</legend>
+          <legend className="px-1 text-sm font-medium">{tubewell ? 'Tubewell site' : 'Solar site'}</legend>
           <div className="grid gap-3 md:grid-cols-2">
-            <div className="space-y-1">
+            {!tubewell && <div className="space-y-1">
               <Label htmlFor="meter_phase">Electricity meter</Label>
               <select
                 id="meter_phase"
@@ -316,9 +322,9 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
                 <option value="single">Single-phase</option>
                 <option value="three">Three-phase</option>
               </select>
-            </div>
+            </div>}
             <div className="space-y-1">
-              <Label htmlFor="occupancy">Property</Label>
+              <Label htmlFor="occupancy">{tubewell ? 'Land' : 'Property'}</Label>
               <select
                 id="occupancy"
                 className="h-9 w-full rounded-md border bg-transparent px-3 text-sm"
@@ -327,7 +333,7 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
               >
                 <option value="unknown">Not checked yet</option>
                 <option value="owner">Owned by the customer</option>
-                <option value="tenant">Rented</option>
+                <option value="tenant">{tubewell ? 'Leased' : 'Rented'}</option>
               </select>
             </div>
           </div>

@@ -9,6 +9,7 @@ const publicRoutes = new Set([
   '/privacy',
   '/terms',
   '/support',
+  '/demo',
   '/monitoring', // Sentry's configured ingestion tunnel must also work before sign-in.
 ]);
 

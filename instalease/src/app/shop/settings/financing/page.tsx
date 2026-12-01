@@ -44,11 +44,14 @@ import {
 } from '@/lib/domain/installments';
 import { dbMoneyToPaisa } from '@/lib/domain/balances';
 import {
-  describeSolar,
   parseSolarAttributes,
+  PUMP_MOTOR_LABELS,
+  PUMP_MOTOR_TYPES,
   SOLAR_SYSTEM_TYPES,
   SOLAR_TYPE_LABELS,
 } from '@/lib/domain/solar';
+import { APPLIANCE_TYPE_LABELS, APPLIANCE_TYPES, parseApplianceAttributes } from '@/lib/domain/appliances';
+import { productSpecs } from '@/lib/domain/product-specs';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -119,13 +122,37 @@ function ProductsCard({ products, canManage, onSave }: {
   const [pta, setPta] = useState<PtaStatus>('approved');
   const [charges, setCharges] = useState('0');
   const [chargesLabel, setChargesLabel] = useState('');
-  const [solar, setSolar] = useState({ size: '', type: 'hybrid', netMetering: false, battery: true, roof: '', load: '' });
+  const [solar, setSolar] = useState({
+    size: '', type: 'hybrid', netMetering: false, battery: true, roof: '', load: '',
+    application: 'home', hp: '', motorType: 'submersible', supply: 'ac', vfd: true,
+    pumpBrand: '', vfdBrand: '', cable: '', head: '',
+  });
+  const [appliance, setAppliance] = useState({
+    type: '', capacity: '', inverter: false, acDc: false, warranty: '', notes: '',
+  });
   const cashPrice = parsePkr(price);
   const oneTimeCharges = parsePkr(charges);
+  const isPump = solar.application === 'tubewell';
   const solarSpecs = category === 'solar'
     ? parseSolarAttributes({
-      system_size_kw: Number(solar.size), system_type: solar.type, net_metering_included: solar.netMetering,
-      battery_included: solar.battery, roof_area_sqft: solar.roof, ideal_load: solar.load,
+      system_size_kw: solar.size === '' ? NaN : Number(solar.size),
+      system_type: isPump ? 'off_grid' : solar.type,
+      net_metering_included: !isPump && solar.netMetering,
+      battery_included: !isPump && solar.battery,
+      roof_area_sqft: isPump ? '' : solar.roof,
+      ideal_load: isPump ? '' : solar.load,
+      application: solar.application,
+      tubewell: isPump ? {
+        pump_hp: solar.hp === '' ? NaN : Number(solar.hp), motor_type: solar.motorType, motor_supply: solar.supply,
+        vfd_included: solar.supply === 'ac' && solar.vfd, pump_brand: solar.pumpBrand, vfd_brand: solar.vfdBrand,
+        cable_meters: solar.cable, max_head_ft: solar.head,
+      } : undefined,
+    })
+    : null;
+  const applianceSpecs = category === 'appliance' && appliance.type
+    ? parseApplianceAttributes({
+      appliance_type: appliance.type, capacity: appliance.capacity, inverter: appliance.inverter,
+      ac_dc: appliance.acDc, warranty: appliance.warranty, notes: appliance.notes,
     })
     : null;
   const valid = !!cashPrice && name.trim().length >= 2 && oneTimeCharges !== null &&
@@ -144,7 +171,7 @@ function ProductsCard({ products, canManage, onSave }: {
         pta_status: category === 'mobile' ? pta : 'not_applicable',
         one_time_charges: rupees(oneTimeCharges),
         one_time_charges_label: oneTimeCharges > 0 ? chargesLabel.trim() || null : null,
-        attributes: solarSpecs ? { ...solarSpecs } : {},
+        attributes: solarSpecs ? { ...solarSpecs } : applianceSpecs ? { ...applianceSpecs } : {},
         is_active: true,
       },
     }, 'Product added.');
@@ -172,10 +199,9 @@ function ProductsCard({ products, canManage, onSave }: {
                   <td className="py-1 pr-3 capitalize">{product.category}</td>
                   <td className="py-1 pr-3">{formatPkr(dbMoneyToPaisa(product.cash_price))}</td>
                   <td className="py-1 pr-3 text-xs">
-                    {product.category === 'mobile' && PTA_LABELS[product.pta_status]}
-                    {product.category === 'solar' && (() => {
-                      const specs = parseSolarAttributes(product.attributes);
-                      return specs ? describeSolar(specs) : 'Specs missing';
+                    {(() => {
+                      const specs = productSpecs(product);
+                      return specs.valid ? specs.description : 'Specs missing';
                     })()}
                     {dbMoneyToPaisa(product.one_time_charges) > 0 &&
                       ` ${product.one_time_charges_label || 'One-time charges'} ${formatPkr(dbMoneyToPaisa(product.one_time_charges))}`}
@@ -230,13 +256,102 @@ function ProductsCard({ products, canManage, onSave }: {
                 </select>
               </Field>
             )}
+            {category === 'appliance' && (
+              <>
+                <Field label="Appliance type" id="product-appliance-type">
+                  <select id="product-appliance-type" className={selectClass} value={appliance.type}
+                    onChange={(e) => setAppliance({ ...appliance, type: e.target.value })}>
+                    <option value="">Not specified</option>
+                    {APPLIANCE_TYPES.map((t) => <option key={t} value={t}>{APPLIANCE_TYPE_LABELS[t]}</option>)}
+                  </select>
+                </Field>
+                <Field label="Capacity / size" id="product-appliance-capacity">
+                  <Input id="product-appliance-capacity" value={appliance.capacity} placeholder="12 cu ft, 8 kg, 1.5 ton"
+                    onChange={(e) => setAppliance({ ...appliance, capacity: e.target.value })} />
+                </Field>
+                <Field label="Warranty" id="product-appliance-warranty">
+                  <Input id="product-appliance-warranty" value={appliance.warranty} placeholder="10-year compressor"
+                    onChange={(e) => setAppliance({ ...appliance, warranty: e.target.value })} />
+                </Field>
+                <Field label="Included / not included" id="product-appliance-notes">
+                  <Input id="product-appliance-notes" value={appliance.notes} placeholder="Stand sold separately"
+                    onChange={(e) => setAppliance({ ...appliance, notes: e.target.value })} />
+                </Field>
+                <div className="flex items-center gap-4 text-sm md:col-span-2">
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" checked={appliance.inverter}
+                      onChange={(e) => setAppliance({ ...appliance, inverter: e.target.checked })} />
+                    Inverter model
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" checked={appliance.acDc}
+                      onChange={(e) => setAppliance({ ...appliance, acDc: e.target.checked })} />
+                    Runs on AC/DC (solar)
+                  </label>
+                </div>
+              </>
+            )}
             {category === 'solar' && (
               <>
-                <Field label="System size (kW)" id="product-solar-size">
+                <Field label="Solar use" id="product-solar-application">
+                  <select id="product-solar-application" className={selectClass} value={solar.application}
+                    onChange={(e) => setSolar({ ...solar, application: e.target.value })}>
+                    <option value="home">Home / business (rooftop)</option>
+                    <option value="tubewell">Tubewell (water pump)</option>
+                  </select>
+                </Field>
+                {isPump && (
+                  <>
+                    <Field label="Pump power (HP)" id="product-pump-hp">
+                      <Input id="product-pump-hp" inputMode="decimal" value={solar.hp} placeholder="10"
+                        onChange={(e) => setSolar({ ...solar, hp: e.target.value })} />
+                    </Field>
+                    <Field label="Motor type" id="product-pump-motor">
+                      <select id="product-pump-motor" className={selectClass} value={solar.motorType}
+                        onChange={(e) => setSolar({ ...solar, motorType: e.target.value })}>
+                        {PUMP_MOTOR_TYPES.map((t) => <option key={t} value={t}>{PUMP_MOTOR_LABELS[t]}</option>)}
+                      </select>
+                    </Field>
+                    <Field label="Motor supply" id="product-pump-supply">
+                      <select id="product-pump-supply" className={selectClass} value={solar.supply}
+                        onChange={(e) => setSolar({ ...solar, supply: e.target.value })}>
+                        <option value="ac">AC motor (needs a VFD)</option>
+                        <option value="dc">DC / BLDC pump (own controller)</option>
+                      </select>
+                    </Field>
+                    <Field label="Pump brand" id="product-pump-brand">
+                      <Input id="product-pump-brand" value={solar.pumpBrand}
+                        onChange={(e) => setSolar({ ...solar, pumpBrand: e.target.value })} />
+                    </Field>
+                    {solar.supply === 'ac' && (
+                      <Field label="VFD brand" id="product-vfd-brand">
+                        <Input id="product-vfd-brand" value={solar.vfdBrand}
+                          onChange={(e) => setSolar({ ...solar, vfdBrand: e.target.value })} />
+                      </Field>
+                    )}
+                    <Field label="Pump cable included (m)" id="product-pump-cable">
+                      <Input id="product-pump-cable" inputMode="numeric" value={solar.cable} placeholder="100"
+                        onChange={(e) => setSolar({ ...solar, cable: e.target.value })} />
+                    </Field>
+                    <Field label="Rated head (ft)" id="product-pump-head">
+                      <Input id="product-pump-head" inputMode="numeric" value={solar.head} placeholder="250"
+                        onChange={(e) => setSolar({ ...solar, head: e.target.value })} />
+                    </Field>
+                    {solar.supply === 'ac' && (
+                      <label className="flex items-center gap-2 text-sm">
+                        <input type="checkbox" checked={solar.vfd}
+                          onChange={(e) => setSolar({ ...solar, vfd: e.target.checked })} />
+                        VFD (solar pump inverter) included
+                      </label>
+                    )}
+                  </>
+                )}
+                <Field label="Panel size (kW)" id="product-solar-size">
                   <Input id="product-solar-size" inputMode="decimal" value={solar.size}
                     onChange={(e) => setSolar({ ...solar, size: e.target.value })} placeholder="5"
                     aria-invalid={solar.size !== '' && !solarSpecs} />
                 </Field>
+                {!isPump && <>
                 <Field label="System type" id="product-solar-type">
                   <select id="product-solar-type" className={selectClass} value={solar.type}
                     onChange={(e) => setSolar({ ...solar, type: e.target.value })}>
@@ -263,6 +378,7 @@ function ProductsCard({ products, canManage, onSave }: {
                     Battery included
                   </label>
                 </div>
+                </>}
               </>
             )}
             <Field label="One-time charges at signing (Rs)" id="product-charges">
@@ -401,6 +517,9 @@ interface PlanDraft {
   guarantors: number;
   documents: string;
   cheques: string;
+  /** Rs; blank = no high-value rule. */
+  highValueAmount: string;
+  highValueCheques: string;
   ptaOnly: boolean;
   islamic: boolean;
   financier: Financier;
@@ -410,7 +529,7 @@ const EMPTY_PLAN: PlanDraft = {
   name: '', category: '', method: 'installment_price', rate: '', fixedCharge: '', tenures: [3, 6, 9, 12],
   minAdvancePercent: '25', minAdvanceAmount: '0', feeAmount: '0', feePercent: '0', maxChargePercent: '50',
   rounding: 100, guarantors: 1, documents: 'Customer CNIC copy, Guarantor CNIC copy',
-  cheques: '0', ptaOnly: false, islamic: false, financier: 'shop',
+  cheques: '0', highValueAmount: '', highValueCheques: '0', ptaOnly: false, islamic: false, financier: 'shop',
 };
 
 /** Validate a plan draft into a database row; returns an error message instead when invalid. */
@@ -432,6 +551,10 @@ export function planDraftToRow(draft: PlanDraft): Partial<FinancingPlan> | strin
   if (feeBp === null || feeBp > 2_000) return 'Fee % must be between 0 and 20.';
   if (maxCharge === null || maxCharge > 20_000) return 'Markup cap must be between 0 and 200%.';
   if (!/^\d{1,2}$/.test(draft.cheques) || Number(draft.cheques) > 60) return 'Post-dated cheques must be 0–60.';
+  const highValue = draft.highValueAmount.trim() ? parsePkr(draft.highValueAmount) : null;
+  if (draft.highValueAmount.trim() && !highValue) return 'High-value amount must be a positive amount.';
+  if (!/^d{1,2}$/.test(draft.highValueCheques) || Number(draft.highValueCheques) > 60) return 'High-value cheques must be 0–60.';
+  if (highValue && Number(draft.highValueCheques) === 0) return 'Enter how many cheques high-value items need.';
   if (draft.islamic && draft.method === 'reducing_balance_monthly') {
     return 'Islamic plans need a fixed sale price; reducing-balance pricing is not allowed.';
   }
@@ -451,6 +574,8 @@ export function planDraftToRow(draft: PlanDraft): Partial<FinancingPlan> | strin
     guarantors_required: draft.guarantors,
     documents_required: draft.documents.split(',').map((d) => d.trim()).filter(Boolean),
     post_dated_cheques_required: Number(draft.cheques),
+    high_value_amount: highValue ? rupees(highValue) : null,
+    high_value_cheques: highValue ? Number(draft.highValueCheques) : 0,
     requires_pta_approved: draft.ptaOnly,
     islamic_mode: draft.islamic,
     financed_by: draft.financier,
@@ -592,6 +717,14 @@ function PlansCard({ plans, canManage, onSave }: {
               </Field>
               <Field label="Post-dated cheques required" id="plan-cheques">
                 <Input id="plan-cheques" inputMode="numeric" value={draft.cheques} onChange={(e) => update('cheques', e.target.value)} />
+              </Field>
+              <Field label="High-value items: cash price above (Rs)" id="plan-high-value">
+                <Input id="plan-high-value" inputMode="numeric" placeholder="100000 (blank = no rule)" value={draft.highValueAmount}
+                  onChange={(e) => update('highValueAmount', e.target.value)} />
+              </Field>
+              <Field label="…then post-dated cheques required" id="plan-high-value-cheques">
+                <Input id="plan-high-value-cheques" inputMode="numeric" value={draft.highValueCheques}
+                  onChange={(e) => update('highValueCheques', e.target.value)} />
               </Field>
             </div>
             <div className="flex flex-wrap gap-6 text-sm">

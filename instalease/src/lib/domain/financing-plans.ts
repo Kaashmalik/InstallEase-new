@@ -56,6 +56,12 @@ export interface FinancingPlan {
   documents_required: string[];
   /** Post-dated cheques the customer must hand over as security; 0 = none. */
   post_dated_cheques_required: number;
+  /**
+   * High-value rule: when the cash price is above this amount (PKR), at least
+   * `high_value_cheques` post-dated cheques are required. Null: no rule.
+   */
+  high_value_amount: number | string | null;
+  high_value_cheques: number;
   /** Mobiles: only PTA-approved handsets may be financed on this plan. */
   requires_pta_approved: boolean;
   /**
@@ -197,6 +203,14 @@ export function minimumAdvanceFor(plan: FinancingPlan, cashPrice: Paisa): Paisa 
   const minimum = minimumAdvance(cashPrice, planLimits(plan));
   const unit = plan.rounding_unit_paisa;
   return Math.min(cashPrice - 1, Math.ceil(minimum / unit) * unit);
+}
+
+/** Post-dated cheques a deal needs: the plan's base count, raised for high-value items. */
+export function postDatedChequesRequired(plan: FinancingPlan, cashPrice: Paisa): number {
+  const threshold = plan.high_value_amount === null || plan.high_value_amount === undefined
+    ? null : dbMoneyToPaisa(plan.high_value_amount);
+  const highValue = threshold !== null && cashPrice > threshold ? plan.high_value_cheques ?? 0 : 0;
+  return Math.max(plan.post_dated_cheques_required, highValue);
 }
 
 /** Partner-bank plans are quotes/referrals; the shop does not book them as contracts. */

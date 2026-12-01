@@ -641,6 +641,34 @@ SELECT pg_temp.expect_error('SOLAR application on a partner-bank plan is refused
       "plan_version": 2, "regular_installment": 733300, "final_installment": 733400}'), '22023');
 RESET ROLE;
 
+-- Tubewells, appliances and the high-value cheque rule.
+SELECT pg_temp.act(:OA);
+SELECT pg_temp.expect_error('TUBE tubewell needs pump HP, motor type and supply',
+  format('INSERT INTO public.products (shop_id, name, category, cash_price, attributes) VALUES (%L, %L, %L, 650000, %L)',
+    :SHOPA, '5 HP pump', 'solar', '{"system_size_kw": 5, "system_type": "off_grid", "application": "tubewell", "tubewell": {"pump_hp": 5}}'), '23514');
+SELECT pg_temp.expect_rows('TUBE owner adds a 10 HP submersible tubewell with VFD',
+  format('INSERT INTO public.products (shop_id, name, category, cash_price, attributes) VALUES (%L, %L, %L, 1450000, %L)',
+    :SHOPA, '10 HP tubewell', 'solar', '{"system_size_kw": 10, "system_type": "off_grid", "application": "tubewell",
+      "tubewell": {"pump_hp": 10, "motor_type": "submersible", "motor_supply": "ac", "vfd_included": true, "cable_meters": 100}}'), 1);
+SELECT pg_temp.expect_error('APPL appliance type must be a known type',
+  format('INSERT INTO public.products (shop_id, name, category, cash_price, attributes) VALUES (%L, %L, %L, 30000, %L)',
+    :SHOPA, 'Cooler', 'appliance', '{"appliance_type": "spaceship"}'), '23514');
+SELECT pg_temp.expect_error('HV a high-value threshold needs a cheque count',
+  format('UPDATE public.financing_plans SET high_value_amount = 100000 WHERE plan_id = %L',
+    'b2000000-0000-4000-8000-0000000000a3'), '23514');
+SELECT pg_temp.expect_rows('HV owner sets 2 cheques above Rs 100,000',
+  format('UPDATE public.financing_plans SET high_value_amount = 100000, high_value_cheques = 2 WHERE plan_id = %L',
+    'b2000000-0000-4000-8000-0000000000a3'), 1);
+SELECT pg_temp.expect_value('HV the rule bumps the plan version',
+  format('SELECT version::text FROM public.financing_plans WHERE plan_id = %L', 'b2000000-0000-4000-8000-0000000000a3'), '3');
+RESET ROLE;
+
+SELECT pg_temp.expect_error('HV a high-value contract without the cheques is refused',
+  format('INSERT INTO public.contracts (customer_id, shop_id, product_name, product_price, down_payment, financed_amount,
+            interest_rate, monthly_installment, total_months, total_amount, plan_id, post_dated_cheques)
+          VALUES (%L, %L, %L, 145000, 29000, 116000, 0, 12000, 12, 145000, %L, 1)',
+    :CUSTA2, :SHOPA, 'Front-load washer', 'b2000000-0000-4000-8000-0000000000a3'), '22023');
+
 SELECT pg_temp.act(:CU);
 SELECT pg_temp.expect_value('FIN customers cannot read shop pricing',
   'SELECT count(*) FROM public.financing_plans', '0');

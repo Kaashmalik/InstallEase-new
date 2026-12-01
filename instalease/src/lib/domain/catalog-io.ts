@@ -9,7 +9,13 @@
  *
  * Solar rows also need `system_size_kw` and `system_type` (on_grid, hybrid,
  * off_grid); optional `net_metering_included`, `battery_included` (yes/no),
- * `roof_area_sqft` and `ideal_load`.
+ * `roof_area_sqft` and `ideal_load`. Solar tubewells: `solar_use` = tubewell,
+ * `pump_hp`, `motor_type` (submersible, monoblock, turbine), `motor_supply`
+ * (ac, dc), `vfd_included`, `pump_brand`, `vfd_brand`, `cable_meters`,
+ * `max_head_ft`.
+ *
+ * Appliance rows may add `appliance_type` (refrigerator, washing_machine,
+ * air_cooler …), `capacity`, `inverter`, `ac_dc`, `warranty`, `product_notes`.
  *
  * Any `price_<months>` column (1–60) becomes a price-list row. Only `name`,
  * `category` and `cash_price` are required. Every row is validated; invalid
@@ -29,6 +35,7 @@ import {
   PARTNER_BANK_NOTICE,
   planOptions,
   planProductIssues,
+  postDatedChequesRequired,
   plansForCategory,
   priceListLookup,
   productDealFields,
@@ -41,6 +48,8 @@ import {
   type PtaStatus,
 } from './financing-plans';
 import { describeSolar, parseSolarAttributes, solarSiteNotes, type SolarAttributes } from './solar';
+import { APPLIANCE_TYPES, parseApplianceAttributes, type ApplianceAttributes } from './appliances';
+import { productSpecs } from './product-specs';
 
 // ---------------------------------------------------------------------------
 // CSV
@@ -78,8 +87,8 @@ export interface ImportedProduct {
   ptaStatus: PtaStatus;
   oneTimeCharges: Paisa;
   oneTimeChargesLabel: string | null;
-  /** Solar specs (solar rows only). */
-  attributes: SolarAttributes | null;
+  /** Solar or appliance specs; null when none. */
+  attributes: SolarAttributes | ApplianceAttributes | null;
   /** months → installment price (paisa). */
   prices: { months: number; installmentPrice: Paisa }[];
 }
@@ -139,17 +148,43 @@ export function parseCatalogCsv(text: string): ImportResult {
     if (oneTimeCharges === null) problems.push('one_time_charges must be an amount');
 
     const yes = (text: string) => ['yes', 'y', 'true', '1'].includes(text.toLowerCase());
-    let attributes: SolarAttributes | null = null;
+    let attributes: SolarAttributes | ApplianceAttributes | null = null;
     if (category === 'solar') {
+      const tubewell = cell('solar_use').toLowerCase() === 'tubewell';
       attributes = parseSolarAttributes({
         system_size_kw: cell('system_size_kw') === '' ? NaN : Number(cell('system_size_kw')),
-        system_type: cell('system_type').toLowerCase(),
+        system_type: cell('system_type').toLowerCase() || (tubewell ? 'off_grid' : ''),
         net_metering_included: yes(cell('net_metering_included')),
         battery_included: yes(cell('battery_included')),
         roof_area_sqft: cell('roof_area_sqft'),
         ideal_load: cell('ideal_load'),
+        application: cell('solar_use').toLowerCase() || 'home',
+        tubewell: tubewell ? {
+          pump_hp: cell('pump_hp') === '' ? NaN : Number(cell('pump_hp')),
+          motor_type: cell('motor_type').toLowerCase(),
+          motor_supply: cell('motor_supply').toLowerCase() || 'ac',
+          vfd_included: yes(cell('vfd_included')),
+          pump_brand: cell('pump_brand'),
+          vfd_brand: cell('vfd_brand'),
+          cable_meters: cell('cable_meters'),
+          max_head_ft: cell('max_head_ft'),
+        } : undefined,
       });
-      if (!attributes) problems.push('solar rows need system_size_kw (> 0) and system_type (on_grid, hybrid, off_grid); roof_area_sqft must be a whole number');
+      if (!attributes) {
+        problems.push(tubewell
+          ? 'tubewell rows need system_size_kw, pump_hp (> 0) and motor_type (submersible, monoblock, turbine); motor_supply is ac or dc'
+          : 'solar rows need system_size_kw (> 0) and system_type (on_grid, hybrid, off_grid); roof_area_sqft must be a whole number');
+      }
+    } else if (category === 'appliance' && cell('appliance_type')) {
+      attributes = parseApplianceAttributes({
+        appliance_type: cell('appliance_type').toLowerCase(),
+        capacity: cell('capacity'),
+        inverter: yes(cell('inverter')),
+        ac_dc: yes(cell('ac_dc')),
+        warranty: cell('warranty'),
+        notes: cell('product_notes'),
+      });
+      if (!attributes) problems.push(`appliance_type must be one of ${APPLIANCE_TYPES.join(', ')}`);
     }
 
     const prices: ImportedProduct['prices'] = [];
@@ -212,6 +247,8 @@ export interface AgentCatalogRecord {
   oneTimeCharges: string | null;
   /** Solar only: system description. */
   solar: string | null;
+  /** Product details (appliance type and size, solar system, handset status). */
+  details: string | null;
   plan: string;
   /** 'shop' contracts, or 'partner_bank' (quote and referral only). */
   financedBy: FinancingPlan['financed_by'];
@@ -258,8 +295,11 @@ export function buildAgentCatalog(
       }
       if (plan.islamic_mode) notes.push('Islamic plan: the sale price is fixed at signing.');
       const specs = product.category === 'solar' ? parseSolarAttributes(product.attributes) : null;
+      const summary = productSpecs(product);
+      notes.push(...summary.notes.filter((note) => !note.startsWith('Suits: ')));
       if (specs) {
-        notes.push(...solarSiteNotes(specs, { meterPhase: 'unknown', occupancy: 'unknown' }).notes);
+        const site = solarSiteNotes(specs, { meterPhase: 'unknown', occupancy: 'unknown' });
+        notes.push(...site.blockers, ...site.notes);
         if (plan.financed_by === 'partner_bank') notes.push('Bank financing requires property ownership.');
       }
       if (plan.financed_by === 'partner_bank') notes.push(PARTNER_BANK_NOTICE);
@@ -273,6 +313,7 @@ export function buildAgentCatalog(
         ptaStatus: product.pta_status,
         oneTimeCharges: fields.oneTimeCharges > 0 ? formatPkr(fields.oneTimeCharges) : null,
         solar: specs ? describeSolar(specs) : null,
+        details: summary.description,
         plan: plan.name,
         financedBy: plan.financed_by,
         pricing: describePlan(plan),
@@ -281,7 +322,7 @@ export function buildAgentCatalog(
         verification: {
           guarantors: plan.guarantors_required,
           documents: plan.documents_required,
-          postDatedCheques: plan.post_dated_cheques_required,
+          postDatedCheques: postDatedChequesRequired(plan, fields.cashPrice),
         },
         tenures,
         notes,

@@ -17,6 +17,10 @@ Each case below names where it is enforced and which test proves it. "Browser" p
 | Fridge, Islamic fixed price | Cash 120,000; 30,000 advance; 25% of cash | 150,000 sale price; 10,000 × 12 | `financing-scenarios` |
 | Solar 3 / 5 / 10 kW, shop price list | Cash 540,000 / 820,000 / 1,350,000; 30% minimum advance; 12–24 months from the price list | e.g. 5 kW: 917,200 on 12 months, 995,200 on 24; tenures without a listed price are refused (`PRICE_NOT_LISTED`) | `solar`, `contracts-route`, `contract-form` |
 | Solar via partner bank | 25% down; 1.3%/month reducing; 36 or 60 months | EMI shown as an estimate only; contract creation refused (form, route and DB trigger) | `solar`, `contracts-route`, DB `SOLAR …` |
+| Solar tubewell, 10 HP submersible + VFD | Cash 1,450,000; 30% advance; 2% flat per month; 12 months; land record; 2 cheques | Charge 243,600; 104,880 × 11 + 104,920 | `tubewell-appliances`, `contracts-route`, `installment-demo` |
+| AC pump sold without a VFD | 7.5 HP submersible, no VFD | Blocked: an AC motor needs a VFD to run on panels | `tubewell-appliances`, `contracts-route` |
+| Fridge, appliance dealer formula | Cash 91,000; 20% advance; 3.5% flat per month; 6 months | Charge 15,288; 14,680 × 5 + 14,688; no cheques (below Rs 100,000) | `tubewell-appliances` |
+| Front-load washer, high-value rule | Cash 145,000; 20% advance; 12 months | Charge 48,720; 13,730 × 11 + 13,690; 2 post-dated cheques required (above Rs 100,000) | `tubewell-appliances`, `contracts-route`, DB `HV …` |
 | Bill → system size | Bill Rs 45,000 at Rs 55/unit; 120 units per kW per month | ≈ 818 units → ≈ 6.8 kW → suggests the smallest listed system that covers it (10 kW) | `solar`, `contract-form` |
 
 ## Coverage matrix
@@ -59,6 +63,14 @@ Each case below names where it is enforced and which test proves it. "Browser" p
 | | On-grid without battery stops during load-shedding | Customer note | Covered |
 | | Rented house: landlord NOC; bank financing needs ownership | Occupancy recorded; NOC note for shop plans, blocker for bank plans | Covered |
 | | Bank financing (3–7 years) | `financed_by = partner_bank`: quote and referral only | Covered (no bank integration) |
+| Solar tubewell | Pump HP, motor type (submersible / monoblock / turbine), AC or DC supply, VFD included or not, pump and VFD brand, cable length, rated head | `attributes.tubewell`, validated in app and DB; settings form and CSV columns | Covered |
+| | Panel size from pump HP (HP × 0.746 × 1.3) | Sizing helper "Tubewell pump (HP)"; undersized arrays flagged | Covered (factor is a default) |
+| | AC motor without VFD | Blocks the application | Covered |
+| | Land owned or leased; bank needs ownership | Occupancy recorded (no meter question); lease note; bank blocker | Covered |
+| Appliances | Type, capacity, inverter, AC/DC (solar), warranty, inclusions | `attributes.appliance_type` etc.; shown on the form, settings and export | Covered |
+| | Dealer formula: 20–25% advance + 3.5–4% per month flat | `flat_monthly_percent` plan | Covered |
+| | High-value items (e.g. above Rs 100,000) need post-dated cheques | Plan `high_value_amount` / `high_value_cheques`; form, route and DB trigger | Covered |
+| Demo | Customer-facing walkthrough | Public `/demo`: category → product → plan → advance slider → tenure, animated quote, balance chart, paperwork and edge cases; runs the real engine on illustrative data | Covered |
 | Assistant | Grounding data for a chat/voice agent | "Export for assistant (JSON)": product, plan, tenures, requirements, edge-case notes | Covered (no agent built) |
 
 ## Known gaps (not implemented)
@@ -73,8 +85,9 @@ These need product, finance or legal decisions first (see the [decision register
 6. **PTA tax for non-PTA phones** — only the status is recorded; any tax is the customer's or shop's process.
 7. **Cheque register** — cheque numbers, banks and bounces.
 8. **Credit checks and affordability policy** — the form shows installment-to-income but makes no decision.
-9. **Solar installation tracking** — survey, installation, net-metering application status and warranties are not tracked; sizing assumptions are not yet per-shop settings.
-10. **Urdu translations**, multi-branch shops, and the assistant itself.
+9. **Crop-cycle (harvest) installments** for tubewells — e.g. two payments a year — are not offered; plans are monthly.
+10. **Solar installation tracking** — survey, installation, net-metering application status and warranties are not tracked; sizing assumptions are not yet per-shop settings.
+11. **Urdu translations**, multi-branch shops, and the assistant itself.
 
 ## External data sources
 

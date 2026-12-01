@@ -22,6 +22,8 @@ const plan = (overrides: Partial<FinancingPlan> & Pick<FinancingPlan, 'plan_id' 
   guarantors_required: 1,
   documents_required: ['Customer CNIC copy', 'Guarantor CNIC copy'],
   post_dated_cheques_required: 0,
+  high_value_amount: null,
+  high_value_cheques: 0,
   requires_pta_approved: false,
   islamic_mode: false,
   financed_by: 'shop',
@@ -152,6 +154,40 @@ export const DEMO_PLANS = {
     documents_required: ['Customer CNIC copy', 'Last 6 electricity bills', 'Bank statement or salary slip', 'Property ownership proof'],
     financed_by: 'partner_bank',
   }),
+  /**
+   * Appliance dealer formula: 20% advance, 3.5% per month flat on the balance,
+   * 3–12 months. Items above Rs 100,000 need 2 post-dated cheques.
+   */
+  applianceDealer: plan({
+    plan_id: 'a7a00000-0000-4000-8000-0000000000a9',
+    name: 'Appliance dealer (3.5% per month flat)',
+    category: 'appliance',
+    pricing_method: 'flat_monthly_percent',
+    rate_basis_points: 350,
+    allowed_months: [3, 6, 9, 12],
+    min_advance_basis_points: 2000,
+    max_charge_basis_points: 5000,
+    rounding_unit_paisa: 1000,
+    guarantors_required: 1,
+    documents_required: ['Customer CNIC copy', 'Guarantor CNIC copy', 'Utility bill', 'Income proof or 3-month bank statement'],
+    high_value_amount: 100000,
+    high_value_cheques: 2,
+  }),
+  /** Solar tubewells: 30% advance, 2% per month flat, 6–24 months, land record and 2 cheques. */
+  solarTubewell: plan({
+    plan_id: 'a7a00000-0000-4000-8000-0000000000aa',
+    name: 'Solar tubewell (2% per month flat)',
+    category: 'solar',
+    pricing_method: 'flat_monthly_percent',
+    rate_basis_points: 200,
+    allowed_months: [6, 12, 18, 24],
+    min_advance_basis_points: 3000,
+    max_charge_basis_points: 5000,
+    rounding_unit_paisa: 1000,
+    guarantors_required: 1,
+    documents_required: ['Customer CNIC copy', 'Guarantor CNIC copy', 'Land record (fard) or lease agreement'],
+    post_dated_cheques_required: 2,
+  }),
 } satisfies Record<string, FinancingPlan>;
 
 export const DEMO_PRODUCTS = {
@@ -202,6 +238,59 @@ export const DEMO_PRODUCTS = {
       system_size_kw: 10, system_type: 'on_grid', net_metering_included: true, battery_included: false,
       roof_area_sqft: 700, ideal_load: '4 inverter ACs and full house load',
     },
+  }),
+  tubewell3hpDc: product({
+    product_id: 'a7a00000-0000-4000-8000-0000000000b9',
+    name: '3 HP DC submersible solar pump (illustrative)', brand: 'Generic', category: 'solar', cash_price: 380000,
+    attributes: {
+      system_size_kw: 3, system_type: 'off_grid', net_metering_included: false, battery_included: false,
+      application: 'tubewell', tubewell: { pump_hp: 3, motor_type: 'submersible', motor_supply: 'dc', vfd_included: false, cable_meters: 60, max_head_ft: 150 },
+    },
+  }),
+  tubewell5hpMonoblock: product({
+    product_id: 'a7a00000-0000-4000-8000-0000000000ba',
+    name: '5 HP monoblock solar tubewell with VFD (illustrative)', brand: 'Generic', category: 'solar', cash_price: 650000,
+    attributes: {
+      system_size_kw: 5, system_type: 'off_grid', net_metering_included: false, battery_included: false,
+      application: 'tubewell', tubewell: { pump_hp: 5, motor_type: 'monoblock', motor_supply: 'ac', vfd_included: true, max_head_ft: 40 },
+    },
+  }),
+  tubewell10hpSubmersible: product({
+    product_id: 'a7a00000-0000-4000-8000-0000000000bb',
+    name: '10 HP submersible solar tubewell with VFD (illustrative)', brand: 'Generic', category: 'solar', cash_price: 1450000,
+    attributes: {
+      system_size_kw: 10, system_type: 'off_grid', net_metering_included: false, battery_included: false,
+      application: 'tubewell', tubewell: { pump_hp: 10, motor_type: 'submersible', motor_supply: 'ac', vfd_included: true, cable_meters: 100, max_head_ft: 250 },
+    },
+  }),
+  /** Edge case: an AC pump set sold without a VFD cannot run on panels. */
+  tubewell7hpNoVfd: product({
+    product_id: 'a7a00000-0000-4000-8000-0000000000bc',
+    name: '7.5 HP submersible pump set, no VFD (illustrative)', brand: 'Generic', category: 'solar', cash_price: 520000,
+    attributes: {
+      system_size_kw: 8, system_type: 'off_grid', net_metering_included: false, battery_included: false,
+      application: 'tubewell', tubewell: { pump_hp: 7.5, motor_type: 'submersible', motor_supply: 'ac', vfd_included: false, cable_meters: 80 },
+    },
+  }),
+  fridgeInverter: product({
+    product_id: 'a7a00000-0000-4000-8000-0000000000bd',
+    name: '12 cu ft inverter refrigerator (illustrative)', brand: 'Haier', category: 'appliance', cash_price: 91000,
+    attributes: { appliance_type: 'refrigerator', capacity: '12 cu ft', inverter: true, warranty: '10-year compressor' },
+  }),
+  twinTub: product({
+    product_id: 'a7a00000-0000-4000-8000-0000000000be',
+    name: '8 kg twin-tub washing machine (illustrative)', brand: 'Dawlance', category: 'appliance', cash_price: 31900,
+    attributes: { appliance_type: 'washing_machine', capacity: '8 kg', notes: 'Water inlet pipe included' },
+  }),
+  frontLoad: product({
+    product_id: 'a7a00000-0000-4000-8000-0000000000bf',
+    name: '9 kg front-load automatic washer (illustrative)', brand: 'Haier', category: 'appliance', cash_price: 145000,
+    attributes: { appliance_type: 'washing_machine', capacity: '9 kg', inverter: true },
+  }),
+  airCooler: product({
+    product_id: 'a7a00000-0000-4000-8000-0000000000b0',
+    name: 'Room air cooler (illustrative)', brand: 'Super Asia', category: 'appliance', cash_price: 32500,
+    attributes: { appliance_type: 'air_cooler', capacity: '45 L tank', notes: 'Stand sold separately' },
   }),
 } satisfies Record<string, Product>;
 

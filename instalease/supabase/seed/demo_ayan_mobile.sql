@@ -5,7 +5,7 @@
 --   illustrative, not market quotes. NEVER load into production.
 -- * Mirrors src/lib/domain/demo-scenarios.ts; the golden tests in
 --   src/__tests__/financing-scenarios.test.ts check the same numbers.
--- * Requires migrations up to 20261202140000_solar_financing.sql.
+-- * Requires migrations up to 20261202150000_tubewell_appliances.sql.
 -- * Re-runnable: fixed IDs with ON CONFLICT DO NOTHING.
 --
 --   psql "$STAGING_DB_URL" -v ON_ERROR_STOP=1 -f supabase/seed/demo_ayan_mobile.sql
@@ -38,6 +38,22 @@ INSERT INTO public.products (product_id, shop_id, name, brand, category, cash_pr
     '{"system_size_kw": 5, "system_type": "hybrid", "net_metering_included": true, "battery_included": true, "ideal_load": "2 inverter ACs, fridge, washing machine, water pump, fans and lights"}'),
   ('a7a00000-0000-4000-8000-0000000000b8', 'a7a00000-0000-4000-8000-000000000001', '10 kW on-grid net metering (illustrative)', 'Generic', 'solar', 1350000, 'not_applicable',
     '{"system_size_kw": 10, "system_type": "on_grid", "net_metering_included": true, "battery_included": false, "roof_area_sqft": 700, "ideal_load": "4 inverter ACs and full house load"}')
+ON CONFLICT (product_id) DO NOTHING;
+
+-- Solar tubewells (pump HP, motor type, VFD, cable) and appliances with specs.
+INSERT INTO public.products (product_id, shop_id, name, brand, category, cash_price, pta_status, attributes) VALUES
+  ('a7a00000-0000-4000-8000-0000000000b9', 'a7a00000-0000-4000-8000-000000000001', '3 HP DC submersible solar pump (illustrative)', 'Generic', 'solar', 380000, 'not_applicable',
+    '{"system_size_kw":3,"system_type":"off_grid","net_metering_included":false,"battery_included":false,"application":"tubewell","tubewell":{"pump_hp":3,"motor_type":"submersible","motor_supply":"dc","vfd_included":false,"cable_meters":60,"max_head_ft":150}}'),
+  ('a7a00000-0000-4000-8000-0000000000ba', 'a7a00000-0000-4000-8000-000000000001', '5 HP monoblock solar tubewell with VFD (illustrative)', 'Generic', 'solar', 650000, 'not_applicable',
+    '{"system_size_kw":5,"system_type":"off_grid","net_metering_included":false,"battery_included":false,"application":"tubewell","tubewell":{"pump_hp":5,"motor_type":"monoblock","motor_supply":"ac","vfd_included":true,"max_head_ft":40}}'),
+  ('a7a00000-0000-4000-8000-0000000000bb', 'a7a00000-0000-4000-8000-000000000001', '10 HP submersible solar tubewell with VFD (illustrative)', 'Generic', 'solar', 1450000, 'not_applicable',
+    '{"system_size_kw":10,"system_type":"off_grid","net_metering_included":false,"battery_included":false,"application":"tubewell","tubewell":{"pump_hp":10,"motor_type":"submersible","motor_supply":"ac","vfd_included":true,"cable_meters":100,"max_head_ft":250}}'),
+  ('a7a00000-0000-4000-8000-0000000000bc', 'a7a00000-0000-4000-8000-000000000001', '7.5 HP submersible pump set, no VFD (illustrative)', 'Generic', 'solar', 520000, 'not_applicable',
+    '{"system_size_kw":8,"system_type":"off_grid","net_metering_included":false,"battery_included":false,"application":"tubewell","tubewell":{"pump_hp":7.5,"motor_type":"submersible","motor_supply":"ac","vfd_included":false,"cable_meters":80}}'),
+  ('a7a00000-0000-4000-8000-0000000000bd', 'a7a00000-0000-4000-8000-000000000001', '12 cu ft inverter refrigerator (illustrative)', 'Haier', 'appliance', 91000, 'not_applicable', '{"appliance_type":"refrigerator","capacity":"12 cu ft","inverter":true,"warranty":"10-year compressor"}'),
+  ('a7a00000-0000-4000-8000-0000000000be', 'a7a00000-0000-4000-8000-000000000001', '8 kg twin-tub washing machine (illustrative)', 'Dawlance', 'appliance', 31900, 'not_applicable', '{"appliance_type":"washing_machine","capacity":"8 kg","notes":"Water inlet pipe included"}'),
+  ('a7a00000-0000-4000-8000-0000000000bf', 'a7a00000-0000-4000-8000-000000000001', '9 kg front-load automatic washer (illustrative)', 'Haier', 'appliance', 145000, 'not_applicable', '{"appliance_type":"washing_machine","capacity":"9 kg","inverter":true}'),
+  ('a7a00000-0000-4000-8000-0000000000b0', 'a7a00000-0000-4000-8000-000000000001', 'Room air cooler (illustrative)', 'Super Asia', 'appliance', 32500, 'not_applicable', '{"appliance_type":"air_cooler","capacity":"45 L tank","notes":"Stand sold separately"}')
 ON CONFLICT (product_id) DO NOTHING;
 
 -- Price list: Redmi 15C on installments (cash 32,000).
@@ -97,6 +113,21 @@ INSERT INTO public.financing_plans (plan_id, shop_id, name, category, pricing_me
     'Solar bank financing (partner bank)', 'solar', 'reducing_balance_monthly', 130,
     '{36,60}', 2500, 0, 10000, 100, 0,
     '{"Customer CNIC copy","Last 6 electricity bills","Bank statement or salary slip","Property ownership proof"}', 0, false, false, 'partner_bank')
+ON CONFLICT (plan_id) DO NOTHING;
+
+-- Appliance dealer formula (20% advance, 3.5%/month flat; 2 cheques above Rs 100,000)
+-- and solar tubewells (30% advance, 2%/month flat, land record, 2 cheques).
+INSERT INTO public.financing_plans (plan_id, shop_id, name, category, pricing_method, rate_basis_points,
+  allowed_months, min_advance_basis_points, upfront_fee_amount, max_charge_basis_points, rounding_unit_paisa,
+  guarantors_required, documents_required, post_dated_cheques_required, high_value_amount, high_value_cheques) VALUES
+  ('a7a00000-0000-4000-8000-0000000000a9', 'a7a00000-0000-4000-8000-000000000001',
+    'Appliance dealer (3.5% per month flat)', 'appliance', 'flat_monthly_percent', 350,
+    '{3,6,9,12}', 2000, 0, 5000, 1000, 1,
+    '{"Customer CNIC copy","Guarantor CNIC copy","Utility bill","Income proof or 3-month bank statement"}', 0, 100000, 2),
+  ('a7a00000-0000-4000-8000-0000000000aa', 'a7a00000-0000-4000-8000-000000000001',
+    'Solar tubewell (2% per month flat)', 'solar', 'flat_monthly_percent', 200,
+    '{6,12,18,24}', 3000, 0, 5000, 1000, 1,
+    '{"Customer CNIC copy","Guarantor CNIC copy","Land record (fard) or lease agreement"}', 2, NULL, 0)
 ON CONFLICT (plan_id) DO NOTHING;
 
 -- Customers and guarantors (fictitious) -------------------------------------
