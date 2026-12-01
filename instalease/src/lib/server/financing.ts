@@ -81,9 +81,10 @@ export async function loadPlanContext(
   ]);
   if (plan.error || product.error || prices.error) throw plan.error ?? product.error ?? prices.error;
   if (!plan.data || !product.data) return null;
-  const planRow = plan.data as FinancingPlan;
-  const productRow = product.data as Product;
-  if (planRow.category !== null && planRow.category !== productRow.category) return null;
-  return { plan: planRow, product: productRow, prices: (prices.data ?? []) as ProductInstallmentPrice[] };
+  return {
+    plan: plan.data as FinancingPlan,
+    product: product.data as Product,
+    prices: (prices.data ?? []) as ProductInstallmentPrice[],
+  };
 }
 

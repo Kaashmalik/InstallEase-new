@@ -10,6 +10,9 @@
  *     percent_of_cash_price — charge = cash price × rate
  *     percent_of_balance    — charge = (cash price − advance) × rate
  *     flat_monthly_percent  — charge = balance × rate × months (monthly only)
+ *     reducing_balance_monthly — bank-style amortization: rate per month on the
+ *                             outstanding balance; equal installments (EMI),
+ *                             interest falls each month (monthly only)
  * - The advance (down payment) is an amount; `advanceFromPercent` converts a
  *   percentage of the cash price. Plans may set a minimum advance.
  * - Installments split the financed total evenly at the plan's rounding unit;
@@ -35,13 +38,17 @@ export const FINANCING_METHODS = [
   'percent_of_cash_price',
   'percent_of_balance',
   'flat_monthly_percent',
+  'reducing_balance_monthly',
 ] as const;
 export type FinancingMethod = (typeof FINANCING_METHODS)[number];
 export type Frequency = 'monthly' | 'weekly' | 'every_14_days';
 
 /** Methods whose charge comes from `rateBasisPoints`. */
 export const RATE_METHODS: readonly FinancingMethod[] =
-  ['percent_of_cash_price', 'percent_of_balance', 'flat_monthly_percent'];
+  ['percent_of_cash_price', 'percent_of_balance', 'flat_monthly_percent', 'reducing_balance_monthly'];
+
+/** Methods that are only defined for monthly installments. */
+export const MONTHLY_ONLY_METHODS: readonly FinancingMethod[] = ['flat_monthly_percent', 'reducing_balance_monthly'];
 
 /** Rounding units a plan may choose: exact paisa, Rs 1, 5, 10, 50, 100. */
 export const ROUNDING_UNITS: readonly Paisa[] = [1, 100, 500, 1000, 5000, 10000];
@@ -269,6 +276,47 @@ export function scheduleDates(firstDueDate: string, count: number, frequency: Fr
 // Quote
 // ---------------------------------------------------------------------------
 
+export interface Amortization {
+  amounts: Paisa[];
+  /** Interest in each installment; sums to the total charge. */
+  interest: Paisa[];
+  charge: Paisa;
+}
+
+/**
+ * Reducing-balance amortization at `rateBasisPoints` per month.
+ * Regular installment = EMI = P·r(1+r)^n / ((1+r)^n − 1), computed exactly
+ * with integers and rounded half-up to `unit`; each month's interest is the
+ * outstanding balance × r rounded half-up to the paisa; the final installment
+ * clears the balance exactly. Null when rounding would stop the balance from
+ * reducing (negative amortization).
+ */
+export function amortize(principal: Paisa, rateBasisPoints: number, count: number, unit: Paisa = 1): Amortization | null {
+  const big = BigInt;
+  const base = big(10_000);
+  const growth = big(10_000 + rateBasisPoints) ** big(count);
+  const numerator = big(principal) * big(rateBasisPoints) * growth;
+  const denominator = base * (growth - base ** big(count));
+  const two = big(2);
+  const regular = count === 1
+    ? 0
+    : Number((two * numerator + denominator * big(unit)) / (two * denominator * big(unit))) * unit;
+
+  const amounts: Paisa[] = [];
+  const interest: Paisa[] = [];
+  let balance = principal;
+  for (let index = 0; index < count; index++) {
+    const monthInterest = mulDivRound(balance, rateBasisPoints, 10_000);
+    const amount = index === count - 1 ? balance + monthInterest : regular;
+    const principalPart = amount - monthInterest;
+    if (principalPart <= 0 || principalPart > balance) return null;
+    balance -= principalPart;
+    amounts.push(amount);
+    interest.push(monthInterest);
+  }
+  return { amounts, interest, charge: interest.reduce((sum, value) => sum + value, 0) };
+}
+
 /** Charge implied by the pricing method (inputs already validated). */
 function chargeFor(input: QuoteInput, principal: Paisa): Paisa {
   const rate = input.rateBasisPoints ?? 0;
@@ -279,6 +327,8 @@ function chargeFor(input: QuoteInput, principal: Paisa): Paisa {
     case 'percent_of_cash_price': return mulDivRound(input.cashPrice, rate, 10_000);
     case 'percent_of_balance': return mulDivRound(principal, rate, 10_000);
     case 'flat_monthly_percent': return mulDivRound(principal, rate * input.installmentCount, 10_000);
+    case 'reducing_balance_monthly':
+      return amortize(principal, rate, input.installmentCount, input.roundingUnit ?? 1)?.charge ?? 0;
   }
 }
 
@@ -302,7 +352,7 @@ export function validateQuoteInput(input: QuoteInput, limits: QuoteLimits = DEFA
     errors.push({ field: 'method', code: 'INVALID_METHOD' });
   }
   if (!['monthly', 'weekly', 'every_14_days'].includes(input.frequency) ||
-    (input.method === 'flat_monthly_percent' && input.frequency !== 'monthly')) {
+    (MONTHLY_ONLY_METHODS.includes(input.method) && input.frequency !== 'monthly')) {
     errors.push({ field: 'frequency', code: 'INVALID_FREQUENCY' });
   }
   if (typeof input.firstDueDate !== 'string' || !parseCalendarDate(input.firstDueDate)) {
@@ -381,12 +431,20 @@ export function createQuote(input: QuoteInput, limits: QuoteLimits = DEFAULT_LIM
   const count = input.installmentCount;
   const upfrontFee = input.upfrontFee ?? 0;
 
-  const amounts = splitWithRounding(financedTotal, count, input.roundingUnit ?? 1);
-  if (!amounts) return { ok: false, errors: [{ field: 'roundingUnit', code: 'ROUNDING_TOO_COARSE' }] };
+  const amortization = input.method === 'reducing_balance_monthly'
+    ? amortize(principal, input.rateBasisPoints ?? 0, count, input.roundingUnit ?? 1)
+    : null;
+  const amounts = amortization?.amounts ?? splitWithRounding(financedTotal, count, input.roundingUnit ?? 1);
+  if (!amounts || (input.method === 'reducing_balance_monthly' && !amortization)) {
+    return { ok: false, errors: [{ field: 'roundingUnit', code: 'ROUNDING_TOO_COARSE' }] };
+  }
 
-  // Charge pro rata to each amount; the last installment takes the remainder.
-  const chargeParts = amounts.map((amount) => mulDivFloor(amount, charge, financedTotal));
-  chargeParts[count - 1] = charge - chargeParts.slice(0, -1).reduce((sum, part) => sum + part, 0);
+  // Reducing balance: the month's interest. Otherwise charge pro rata to each
+  // amount, with the remainder on the last installment.
+  const chargeParts = amortization?.interest ?? amounts.map((amount) => mulDivFloor(amount, charge, financedTotal));
+  if (!amortization) {
+    chargeParts[count - 1] = charge - chargeParts.slice(0, -1).reduce((sum, part) => sum + part, 0);
+  }
   if (chargeParts[count - 1] > amounts[count - 1]) {
     return { ok: false, errors: [{ field: 'roundingUnit', code: 'ROUNDING_TOO_COARSE' }] };
   }

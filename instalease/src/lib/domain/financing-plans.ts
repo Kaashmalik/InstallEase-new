@@ -16,6 +16,7 @@ import {
   formatPercent,
   formatPkr,
   FINANCING_METHODS,
+  minimumAdvance,
   mulDivRound,
   quoteOptions,
   type FinancingMethod,
@@ -49,9 +50,21 @@ export interface FinancingPlan {
   rounding_unit_paisa: number;
   guarantors_required: number;
   documents_required: string[];
+  /** Post-dated cheques the customer must hand over as security; 0 = none. */
+  post_dated_cheques_required: number;
+  /** Mobiles: only PTA-approved handsets may be financed on this plan. */
+  requires_pta_approved: boolean;
+  /**
+   * Islamic (Musawamah-style) plan: the sale price is fixed at signing and the
+   * plan may not use interest-style reducing-balance pricing.
+   */
+  islamic_mode: boolean;
   version: number;
   is_active: boolean;
 }
+
+export const PTA_STATUSES = ['approved', 'non_pta', 'not_applicable'] as const;
+export type PtaStatus = (typeof PTA_STATUSES)[number];
 
 export interface Product {
   product_id: string;
@@ -59,6 +72,11 @@ export interface Product {
   brand: string | null;
   category: ProductCategory;
   cash_price: number | string;
+  /** Mobiles: Pakistan Telecommunication Authority registration status. */
+  pta_status: PtaStatus;
+  /** One-time charges due at signing, never financed (e.g. bike registration, number plate). */
+  one_time_charges: number | string;
+  one_time_charges_label: string | null;
   is_active: boolean;
 }
 
@@ -80,6 +98,8 @@ export interface Deal {
   firstDueDate: string;
   /** installment_price plans: total price on installments for `months`. */
   installmentPrice?: Paisa;
+  /** Product one-time charges (registration etc.), added to the amount due at signing. */
+  oneTimeCharges?: Paisa;
 }
 
 export const PRICING_METHOD_LABELS: Record<FinancingMethod, string> = {
@@ -89,6 +109,13 @@ export const PRICING_METHOD_LABELS: Record<FinancingMethod, string> = {
   percent_of_cash_price: '% of cash price',
   percent_of_balance: '% of remaining balance',
   flat_monthly_percent: 'Flat % per month on balance',
+  reducing_balance_monthly: '% per month on reducing balance (bank-style)',
+};
+
+export const PTA_LABELS: Record<PtaStatus, string> = {
+  approved: 'PTA approved',
+  non_pta: 'Non-PTA',
+  not_applicable: 'Not applicable',
 };
 
 export const isFinancingMethod = (value: unknown): value is FinancingMethod =>
@@ -124,7 +151,7 @@ export function planQuoteInput(plan: FinancingPlan, deal: Deal): QuoteInput {
     fixedCharge: plan.pricing_method === 'fixed_markup' ? dbMoneyToPaisa(plan.fixed_charge) : undefined,
     installmentPrice: plan.pricing_method === 'installment_price' ? deal.installmentPrice : undefined,
     rateBasisPoints: plan.rate_basis_points ?? undefined,
-    upfrontFee: upfrontFee(plan, deal.cashPrice),
+    upfrontFee: upfrontFee(plan, deal.cashPrice) + (deal.oneTimeCharges ?? 0),
     roundingUnit: plan.rounding_unit_paisa,
     installmentCount: deal.months,
     frequency: 'monthly',
@@ -135,6 +162,37 @@ export function planQuoteInput(plan: FinancingPlan, deal: Deal): QuoteInput {
 export function quotePlanDeal(plan: FinancingPlan, deal: Deal): QuoteResult {
   return createQuote(planQuoteInput(plan, deal), planLimits(plan));
 }
+
+/**
+ * Plan rules that depend on the product rather than on the numbers. The
+ * database enforces the same rules when the application is created.
+ */
+export function planProductIssues(plan: FinancingPlan, product: Product): string[] {
+  const issues: string[] = [];
+  if (plan.category !== null && plan.category !== product.category) {
+    issues.push('This plan does not cover this product category.');
+  }
+  if (plan.requires_pta_approved && product.category === 'mobile' && product.pta_status !== 'approved') {
+    issues.push('This plan only finances PTA-approved phones.');
+  }
+  return issues;
+}
+
+/**
+ * Smallest advance a plan accepts for a cash price, rounded up to the plan's
+ * rounding unit so it still meets the minimum.
+ */
+export function minimumAdvanceFor(plan: FinancingPlan, cashPrice: Paisa): Paisa {
+  const minimum = minimumAdvance(cashPrice, planLimits(plan));
+  const unit = plan.rounding_unit_paisa;
+  return Math.min(cashPrice - 1, Math.ceil(minimum / unit) * unit);
+}
+
+/** Deal values that come from the product itself. */
+export const productDealFields = (product: Product) => ({
+  cashPrice: dbMoneyToPaisa(product.cash_price),
+  oneTimeCharges: dbMoneyToPaisa(product.one_time_charges),
+});
 
 /** Installment price for a tenure from the product price list, in paisa. */
 export function priceListLookup(
@@ -179,5 +237,6 @@ export function describePlan(plan: FinancingPlan): string {
     case 'percent_of_cash_price': return `${rate} of cash price`;
     case 'percent_of_balance': return `${rate} of remaining balance`;
     case 'flat_monthly_percent': return `${rate} flat per month on remaining balance`;
+    case 'reducing_balance_monthly': return `${rate} per month on reducing balance`;
   }
 }

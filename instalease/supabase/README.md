@@ -74,4 +74,8 @@ Verified locally: suite 108/108 after migrations (24 new FIN checks).
 
 ## Demo data: `seed/demo_ayan_mobile.sql`
 
-Synthetic "Ayan Mobile" shop with illustrative prices: Redmi 15C (cash 32,000; 45,000 over 6 months; 10,000 advance), Honda CD 70 (cash 165,000; 1.5% flat per month; 20% minimum advance; 6-60 months), an appliance plan and a 0% plan, two customers, guarantors and two pending applications. Staging/demo only, never production. Re-runnable.
+Synthetic "Ayan Mobile" shop with illustrative prices: Redmi 15C (cash 32,000; 45,000 over 6 months; 10,000 advance; PTA approved), a non-PTA phone, Honda CD 70 (cash 165,000; 1.5% flat per month; 20% minimum advance; 6-60 months; registration charges; 1 post-dated cheque), an electric scooter on a bank-style 2% reducing-balance plan, appliance, 0% and Islamic fixed-price plans, two customers, guarantors and two pending applications. Staging/demo only, never production. Re-runnable.
+
+## `20261202130000_financing_requirements.sql`
+
+Adds `reducing_balance_monthly` pricing (schedule re-derived by `app_reducing_schedule`), product PTA status and one-time charges (due at signing, never financed), plan post-dated-cheque counts, PTA-only plans and Islamic mode (no reducing-balance pricing), and records the verification checklist on contracts. `create_contract_application` refuses applications whose documents or cheques are not all confirmed. Verified locally: suite 119/119 after migrations (11 new checks).

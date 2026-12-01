@@ -12,6 +12,7 @@ import { useAuthStore } from '@/store/auth-store';
 import { queryKeys } from '@/lib/query-keys';
 import type { FinancingPlan, Product, ProductInstallmentPrice } from '@/lib/domain/financing-plans';
 import type { Quote, QuoteError } from '@/lib/domain/installments';
+import type { ImportedProduct } from '@/lib/domain/catalog-io';
 
 const financingKeys = {
   products: (shopId: string) => ['financing', 'products', shopId] as const,
@@ -31,7 +32,7 @@ export function useProducts() {
     queryFn: async (): Promise<Product[]> => {
       const { data, error } = await supabase
         .from('products')
-        .select('product_id, name, brand, category, cash_price, is_active')
+        .select('product_id, name, brand, category, cash_price, pta_status, one_time_charges, one_time_charges_label, is_active')
         .eq('shop_id', shopId as string)
         .order('name');
       if (error) throw error;
@@ -104,6 +105,58 @@ export function useSaveCatalogue() {
   });
 }
 
+/**
+ * Import validated CSV rows: insert the products, then their price lists.
+ * Rows whose name already exists in the shop are skipped, not overwritten.
+ */
+export function useImportCatalog() {
+  const queryClient = useQueryClient();
+  const shopId = useShopId();
+
+  return useMutation({
+    retry: false,
+    mutationFn: async (rows: ImportedProduct[]): Promise<{ imported: number; skipped: string[] }> => {
+      if (!shopId) throw new Error('No shop is associated with this account');
+      const { data: existing, error: existingError } = await supabase
+        .from('products').select('name').eq('shop_id', shopId);
+      if (existingError) throw existingError;
+      const taken = new Set((existing ?? []).map((row) => String(row.name).toLowerCase()));
+      const fresh = rows.filter((row) => !taken.has(row.name.toLowerCase()));
+      const skipped = rows.filter((row) => taken.has(row.name.toLowerCase())).map((row) => row.name);
+      if (fresh.length === 0) return { imported: 0, skipped };
+
+      const { data: inserted, error } = await supabase
+        .from('products')
+        .insert(fresh.map((row) => ({
+          shop_id: shopId,
+          name: row.name,
+          brand: row.brand,
+          category: row.category,
+          cash_price: row.cashPrice / 100,
+          pta_status: row.ptaStatus,
+          one_time_charges: row.oneTimeCharges / 100,
+          one_time_charges_label: row.oneTimeChargesLabel,
+        })))
+        .select('product_id, name');
+      if (error) throw error;
+
+      const idByName = new Map((inserted ?? []).map((row) => [String(row.name).toLowerCase(), String(row.product_id)]));
+      const priceRows = fresh.flatMap((row) => row.prices.map((price) => ({
+        shop_id: shopId,
+        product_id: idByName.get(row.name.toLowerCase()),
+        months: price.months,
+        installment_price: price.installmentPrice / 100,
+      }))).filter((row) => row.product_id);
+      if (priceRows.length) {
+        const { error: priceError } = await supabase.from('product_installment_prices').insert(priceRows);
+        if (priceError) throw priceError;
+      }
+      return { imported: fresh.length, skipped };
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['financing'] }),
+  });
+}
+
 export interface ApplicationRequest {
   applicationKey: string;
   customerId: string;
@@ -113,6 +166,8 @@ export interface ApplicationRequest {
   advance: { mode: 'amount' | 'percent'; value: string };
   months: number;
   firstDueDate: string;
+  /** Staff confirmation of the plan's verification requirements. */
+  verification: { documentsCollected: string[]; postDatedCheques: number };
 }
 
 export class ApplicationError extends Error {

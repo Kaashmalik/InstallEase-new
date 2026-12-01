@@ -14,8 +14,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { createQuote, parsePercent, parsePkr, type QuoteInput } from '@/lib/domain/installments';
-import { planOptions, priceListLookup, quotePlanDeal } from '@/lib/domain/financing-plans';
-import { dbMoneyToPaisa } from '@/lib/domain/balances';
+import {
+  planOptions,
+  planProductIssues,
+  priceListLookup,
+  productDealFields,
+  quotePlanDeal,
+} from '@/lib/domain/financing-plans';
 import { loadPlanContext, parseAdvance, planDealSchema, readJson, requireStaff } from '@/lib/server/financing';
 
 const noStore = { 'Cache-Control': 'no-store' };
@@ -43,12 +48,10 @@ async function planQuote(supabase: Awaited<ReturnType<typeof createServerClient>
 
   const context = await loadPlanContext(supabase, parsed.data.planId, parsed.data.productId);
   if (!context) return NextResponse.json({ error: 'Plan or product not available' }, { status: 404 });
+  const issues = planProductIssues(context.plan, context.product);
+  if (issues.length) return NextResponse.json({ error: issues.join(' ') }, { status: 422 });
 
-  const deal = {
-    cashPrice: dbMoneyToPaisa(context.product.cash_price),
-    advance,
-    firstDueDate: parsed.data.firstDueDate,
-  };
+  const deal = { ...productDealFields(context.product), advance, firstDueDate: parsed.data.firstDueDate };
   const priceFor = (m: number) => priceListLookup(context.prices, context.product.product_id, m);
   const options = planOptions(context.plan, deal, priceFor);
   const result = months === undefined

@@ -151,7 +151,21 @@ BEGIN
       'mobile', 'installment_price', '{3,6,9,12}', 2500, 10000, 100, 1),
     ('b2000000-0000-4000-8000-0000000000a2', '5a000000-0000-4000-8000-00000000000a', 'Mobile 0%',
       'mobile', 'zero_charge', '{3}', 3000, 5000, 100, 0);
-EXCEPTION WHEN undefined_table THEN
+  -- Requirements (20261202130000): bank-style plan with documents and cheques,
+  -- an EV with registration charges, a non-PTA phone and a PTA-only plan.
+  INSERT INTO public.products (product_id, shop_id, name, category, cash_price, one_time_charges, pta_status) VALUES
+    ('b1000000-0000-4000-8000-0000000000a2', '5a000000-0000-4000-8000-00000000000a', 'EV scooter', 'motorcycle', 280000, 3500, 'not_applicable'),
+    ('b1000000-0000-4000-8000-0000000000a3', '5a000000-0000-4000-8000-00000000000a', 'Imported phone', 'mobile', 60000, 0, 'non_pta');
+  INSERT INTO public.financing_plans (plan_id, shop_id, name, pricing_method, rate_basis_points, allowed_months,
+    min_advance_basis_points, max_charge_basis_points, rounding_unit_paisa, guarantors_required,
+    documents_required, post_dated_cheques_required) VALUES
+    ('b2000000-0000-4000-8000-0000000000a3', '5a000000-0000-4000-8000-00000000000a', 'Bank-style 2% reducing',
+      'reducing_balance_monthly', 200, '{12}', 1500, 5000, 100, 0, '{"Salary slip"}', 6);
+  INSERT INTO public.financing_plans (plan_id, shop_id, name, category, pricing_method, allowed_months,
+    min_advance_basis_points, max_charge_basis_points, rounding_unit_paisa, guarantors_required, requires_pta_approved) VALUES
+    ('b2000000-0000-4000-8000-0000000000a4', '5a000000-0000-4000-8000-00000000000a', 'PTA-only 0%',
+      'mobile', 'zero_charge', '{3}', 2500, 5000, 100, 0, true);
+EXCEPTION WHEN undefined_table OR undefined_column THEN
   RAISE NOTICE 'financing catalogue not installed';
 END $$;
 INSERT INTO public.guarantors (guarantor_id, customer_id, shop_id, full_name, cnic_number, phone) VALUES
@@ -547,6 +561,46 @@ SELECT pg_temp.expect_rows('FIN owner changes a plan''s pricing',
 SELECT pg_temp.expect_value('FIN pricing change bumps the plan version',
   format('SELECT version::text FROM public.financing_plans WHERE plan_id = %L',
     'b2000000-0000-4000-8000-0000000000a1'), '2');
+RESET ROLE;
+
+-- Requirements: reducing balance, one-time charges, documents, cheques, PTA, Islamic.
+\set EVAPP '''{"product_id": "b1000000-0000-4000-8000-0000000000a2", "plan_id": "b2000000-0000-4000-8000-0000000000a3", "guarantor_ids": [], "cash_price": 28000000, "down_payment": 4200000, "months": 12, "charge": 3206245, "upfront_fee": 350000, "regular_installment": 2250500, "final_installment": 2250745, "documents_collected": ["Salary slip"], "post_dated_cheques": 6}'''
+SELECT pg_temp.act(:RA);
+SELECT pg_temp.expect_value('REQ bank-style 2% reducing-balance EV application verifies',
+  format('SELECT (public.create_contract_application(pg_temp.app(%L::jsonb || %L)) IS NOT NULL)::text',
+    :EVAPP, '{"application_key": "d0000000-0000-4000-8000-000000000003"}'), 'true');
+SELECT pg_temp.expect_value('REQ reducing-balance contract stores charges and checklist',
+  'SELECT charge_amount || ''/'' || one_time_charges || ''/'' || post_dated_cheques || ''/'' || array_to_string(documents_collected, '','')
+   FROM public.contracts WHERE application_key = ''d0000000-0000-4000-8000-000000000003''',
+  '32062.45/3500.00/6/Salary slip');
+SELECT pg_temp.expect_error('REQ tampered reducing-balance interest is rejected',
+  format('SELECT public.create_contract_application(pg_temp.app(%L::jsonb || %L))', :EVAPP,
+    '{"charge": 3200000, "final_installment": 2244500}'), '22023');
+SELECT pg_temp.expect_error('REQ registration charges must be collected at signing',
+  format('SELECT public.create_contract_application(pg_temp.app(%L::jsonb || %L))', :EVAPP, '{"upfront_fee": 0}'), '22023');
+SELECT pg_temp.expect_error('REQ missing required document is rejected',
+  format('SELECT public.create_contract_application(pg_temp.app(%L::jsonb || %L))', :EVAPP, '{"documents_collected": []}'), '22023');
+SELECT pg_temp.expect_error('REQ too few post-dated cheques is rejected',
+  format('SELECT public.create_contract_application(pg_temp.app(%L::jsonb || %L))', :EVAPP, '{"post_dated_cheques": 5}'), '22023');
+SELECT pg_temp.expect_error('REQ PTA-only plan refuses a non-PTA phone',
+  format('SELECT public.create_contract_application(pg_temp.app(%L))',
+    '{"product_id": "b1000000-0000-4000-8000-0000000000a3", "plan_id": "b2000000-0000-4000-8000-0000000000a4",
+      "guarantor_ids": [], "cash_price": 6000000, "down_payment": 1500000, "months": 3, "charge": 0,
+      "regular_installment": 1500000, "final_installment": 1500000}'), '22023');
+RESET ROLE;
+
+SELECT pg_temp.act(:OA);
+SELECT pg_temp.expect_error('REQ Islamic plans cannot use reducing-balance pricing',
+  format('INSERT INTO public.financing_plans (shop_id, name, pricing_method, rate_basis_points, allowed_months, islamic_mode) VALUES (%L, %L, %L, 200, %L, true)',
+    :SHOPA, 'Islamic reducing', 'reducing_balance_monthly', '{12}'), '23514');
+SELECT pg_temp.expect_rows('REQ owner adds an Islamic fixed-price plan',
+  format('INSERT INTO public.financing_plans (shop_id, name, pricing_method, rate_basis_points, allowed_months, islamic_mode) VALUES (%L, %L, %L, 2500, %L, true)',
+    :SHOPA, 'Islamic fixed', 'percent_of_cash_price', '{6,12}'), 1);
+SELECT pg_temp.expect_rows('REQ changing required documents bumps the plan version',
+  format('UPDATE public.financing_plans SET documents_required = %L WHERE plan_id = %L AND version = 1',
+    '{"Salary slip","Utility bill"}', 'b2000000-0000-4000-8000-0000000000a3'), 1);
+SELECT pg_temp.expect_value('REQ new plan version recorded',
+  format('SELECT version::text FROM public.financing_plans WHERE plan_id = %L', 'b2000000-0000-4000-8000-0000000000a3'), '2');
 RESET ROLE;
 
 SELECT pg_temp.act(:CU);

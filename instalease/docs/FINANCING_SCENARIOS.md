@@ -1,0 +1,73 @@
+# Financing scenarios: what the system covers
+
+- **Recorded:** 2 December 2026
+- **Engine:** `installments-v2` (`src/lib/domain/installments.ts`)
+- **Status:** Implemented locally and tested; migrations not applied to any hosted database. Approval stays disabled until `NEXT_PUBLIC_FINANCING_TERMS_APPROVED=true` (FIN-01/02 sign-off).
+
+Each case below names where it is enforced and which test proves it. "Browser" previews use the same engine as the server; the server re-quotes and the database (`create_contract_application`) re-verifies, so a tampered request is refused.
+
+## Worked examples (illustrative prices)
+
+| Case | Inputs | Result | Tests |
+|---|---|---|---|
+| Ali, Redmi 15C, shop price list | Cash 32,000; 45,000 on 6 months; advance 10,000; 1 guarantor | 35,000 financed: 5,833 × 5 + 5,835 (Rs 1 rounding); markup 13,000 (40.63% of cash) | `financing-scenarios`, `contracts-route`, `contract-form`, DB `FIN …` |
+| Same, every tenure | 3/6/9/12 months from the price list | 9,333 · 5,833 · 4,222 · 3,500 per month | `financing-scenarios` |
+| Bilal, Honda CD 70, flat 1.5%/month | Cash 165,000; advance 50,000 or 30% (49,500); 6–60 months | 12 months: 11,310 × 11 + 11,290; at signing 55,500 (advance + 2,000 file + 3,500 registration) | `financing-scenarios`, `contracts-route`, `contract-form` |
+| Electric scooter, bank-style 2%/month reducing | Cash 280,000; 15% advance; 12 months; 6 post-dated cheques | EMI 22,505 × 11 + 22,507.45; interest 32,062.45; checked against an independent float calculation and the database | `financing-scenarios`, `contracts-route`, DB `REQ …` |
+| Fridge, Islamic fixed price | Cash 120,000; 30,000 advance; 25% of cash | 150,000 sale price; 10,000 × 12 | `financing-scenarios` |
+
+## Coverage matrix
+
+| Area | Scenario | How it is handled | Status |
+|---|---|---|---|
+| Pricing | No markup | `zero_charge` | Covered |
+| | Fixed markup amount | `fixed_markup` | Covered |
+| | Shop price list per tenure (cash → installment price) | `installment_price` + `product_installment_prices` | Covered |
+| | % of cash price | `percent_of_cash_price` | Covered |
+| | % of remaining balance | `percent_of_balance` | Covered |
+| | Flat % per month (common for bikes) | `flat_monthly_percent` | Covered |
+| | Bank-style % per month on reducing balance (e.g. 2%) | `reducing_balance_monthly`; exact EMI, falling interest, final installment clears balance | Covered |
+| | Islamic / Musawamah (fixed sale price) | `islamic_mode`; reducing-balance pricing refused by a DB constraint | Covered (late-payment charity rules not modelled — see gaps) |
+| Advance | Fixed amount (e.g. 50,000) | Advance mode "Rs" | Covered |
+| | % of cash price (e.g. 20%, 30%) | Advance mode "% of cash" | Covered |
+| | Minimum advance per plan (% and/or amount) | Engine, server and DB refuse below minimum | Covered |
+| | Advance covers the whole price | Treated as a cash sale, not a contract | Covered |
+| Tenure | 3, 6, 9, 12, 18, 24 … 60 months per plan | `allowed_months`; others refused | Covered |
+| | Compare all tenures for one advance | "All options" table, `/api/quotes`, assistant export | Covered |
+| | Weekly / every 14 days | Engine supports; plans are monthly-only in the UI | Partial |
+| Money | Exact to the paisa, no hidden remainder | Integer paisa; remainder on the final installment | Covered |
+| | Round installments to Rs 1 / 5 / 10 / 50 / 100 | Plan `rounding_unit_paisa` | Covered |
+| | Markup cap per plan | `max_charge_basis_points`; DB re-check | Covered |
+| | File / processing fee (fixed or %) | Due at signing, never financed | Covered |
+| | One-time product charges (bike registration, number plate) | `products.one_time_charges`; due at signing | Covered |
+| Products | Phones: PTA approved vs non-PTA | `pta_status`; plans may require PTA-approved | Covered |
+| | Category-specific plans (mobile, bike, appliance …) | Plan `category` | Covered |
+| | Bulk catalogue import | CSV import with per-line validation (Settings → Financing) | Covered |
+| Verification | Guarantors (0–3) | Must belong to the customer and shop | Covered |
+| | Required documents (CNIC copies, utility bill, income proof …) | Checklist; DB refuses if any is unconfirmed | Covered (document files themselves: PRIV-01 storage) |
+| | Post-dated cheques | Count required per plan; DB refuses too few | Covered (cheque numbers/bounces not tracked) |
+| Integrity | Double click / retry / lost response | `application_key` idempotency | Covered |
+| | Plan edited after quoting | Plan `version`; stale quotes refused | Covered |
+| | Tampered browser request | Server re-quote + DB re-verification; direct contract inserts revoked | Covered |
+| | Cross-shop access | RLS + checks in the function | Covered |
+| Assistant | Grounding data for a chat/voice agent | "Export for assistant (JSON)": product, plan, tenures, requirements, edge-case notes | Covered (no agent built) |
+
+## Known gaps (not implemented)
+
+These need product, finance or legal decisions first (see the [decision register](./PHASE_1_DISCOVERY.md#financial-policy-decision-register)):
+
+1. **Payments and ledger** — collecting installments, allocation, receipts, reversals (PAY-01).
+2. **Late payment** — fees, grace periods; for Islamic plans, charity-based late payment instead of penalties (FIN-06).
+3. **Early settlement** — rebates or discounts for paying off early (FIN-07).
+4. **Returns, repossession, rescheduling and hardship** (FIN-07).
+5. **Negotiated discounts** — the cash price must equal the catalogue price today.
+6. **PTA tax for non-PTA phones** — only the status is recorded; any tax is the customer's or shop's process.
+7. **Cheque register** — cheque numbers, banks and bounces.
+8. **Credit checks and affordability policy** — the form shows installment-to-income but makes no decision.
+9. **Urdu translations**, multi-branch shops, and the assistant itself.
+
+## External data sources
+
+Public datasets (e.g. Kaggle mobile or EV price sets) and other retailers' catalogues (Qist Bazaar, Atomshop, InstallmentMart) were **not** scraped or copied. Their catalogues belong to those businesses, their terms may forbid automated extraction, and prices change constantly. A shop should load its own price sheet, or a dataset whose licence allows commercial use, through **Settings → Financing → Import CSV**. Demo data uses clearly labelled illustrative prices.
+
+Bank and BNPL rules (e.g. "2% per month reducing balance", "15% minimum down payment") are configurable plan parameters, not hard-coded claims about any bank's current terms.

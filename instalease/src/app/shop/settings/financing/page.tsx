@@ -9,13 +9,27 @@
 
 import { useState } from 'react';
 import { useAuthStore } from '@/store/auth-store';
-import { useFinancingPlans, usePriceList, useProducts, useSaveCatalogue } from '@/hooks/use-financing';
+import {
+  useFinancingPlans,
+  useImportCatalog,
+  usePriceList,
+  useProducts,
+  useSaveCatalogue,
+} from '@/hooks/use-financing';
+import {
+  buildAgentCatalog,
+  CATALOG_CSV_TEMPLATE,
+  parseCatalogCsv,
+  type ImportResult,
+} from '@/lib/domain/catalog-io';
 import {
   describePlan,
   PRICING_METHOD_LABELS,
   PRODUCT_CATEGORIES,
+  PTA_LABELS,
   type FinancingPlan,
   type ProductCategory,
+  type PtaStatus,
 } from '@/lib/domain/financing-plans';
 import {
   FINANCING_METHODS,
@@ -75,6 +89,7 @@ export default function FinancingSettingsPage() {
       <ProductsCard products={products} canManage={canManage} onSave={run} />
       <PriceListCard products={products} prices={prices} canManage={canManage} onSave={run} />
       <PlansCard plans={plans} canManage={canManage} onSave={run} />
+      <ImportExportCard products={products} plans={plans} prices={prices} canManage={canManage} />
     </div>
   );
 }
@@ -94,16 +109,30 @@ function ProductsCard({ products, canManage, onSave }: {
   const [brand, setBrand] = useState('');
   const [category, setCategory] = useState<ProductCategory>('mobile');
   const [price, setPrice] = useState('');
+  const [pta, setPta] = useState<PtaStatus>('approved');
+  const [charges, setCharges] = useState('0');
+  const [chargesLabel, setChargesLabel] = useState('');
   const cashPrice = parsePkr(price);
+  const oneTimeCharges = parsePkr(charges);
+  const valid = !!cashPrice && name.trim().length >= 2 && oneTimeCharges !== null;
 
   const add = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!cashPrice || name.trim().length < 2) return;
+    if (!valid || !cashPrice || oneTimeCharges === null) return;
     const ok = await onSave({
       table: 'products',
-      row: { name: name.trim(), brand: brand.trim() || null, category, cash_price: rupees(cashPrice), is_active: true },
+      row: {
+        name: name.trim(),
+        brand: brand.trim() || null,
+        category,
+        cash_price: rupees(cashPrice),
+        pta_status: category === 'mobile' ? pta : 'not_applicable',
+        one_time_charges: rupees(oneTimeCharges),
+        one_time_charges_label: oneTimeCharges > 0 ? chargesLabel.trim() || null : null,
+        is_active: true,
+      },
     }, 'Product added.');
-    if (ok) { setName(''); setBrand(''); setPrice(''); }
+    if (ok) { setName(''); setBrand(''); setPrice(''); setCharges('0'); setChargesLabel(''); }
   };
 
   return (
@@ -117,7 +146,8 @@ function ProductsCard({ products, canManage, onSave }: {
           <table className="w-full text-sm">
             <thead><tr className="text-left text-muted-foreground">
               <th className="py-1 pr-3">Product</th><th className="py-1 pr-3">Category</th>
-              <th className="py-1 pr-3">Cash price</th><th className="py-1 pr-3">Status</th><th />
+              <th className="py-1 pr-3">Cash price</th><th className="py-1 pr-3">Details</th>
+              <th className="py-1 pr-3">Status</th><th />
             </tr></thead>
             <tbody>
               {products.map((product) => (
@@ -125,6 +155,11 @@ function ProductsCard({ products, canManage, onSave }: {
                   <td className="py-1 pr-3">{product.name}{product.brand ? ` (${product.brand})` : ''}</td>
                   <td className="py-1 pr-3 capitalize">{product.category}</td>
                   <td className="py-1 pr-3">{formatPkr(dbMoneyToPaisa(product.cash_price))}</td>
+                  <td className="py-1 pr-3 text-xs">
+                    {product.category === 'mobile' && PTA_LABELS[product.pta_status]}
+                    {dbMoneyToPaisa(product.one_time_charges) > 0 &&
+                      ` ${product.one_time_charges_label || 'One-time charges'} ${formatPkr(dbMoneyToPaisa(product.one_time_charges))}`}
+                  </td>
                   <td className="py-1 pr-3">{product.is_active ? 'Active' : 'Inactive'}</td>
                   <td className="py-1 text-right">
                     {canManage && (
@@ -143,14 +178,14 @@ function ProductsCard({ products, canManage, onSave }: {
                 </tr>
               ))}
               {products.length === 0 && (
-                <tr><td colSpan={5} className="py-2 text-muted-foreground">No products yet.</td></tr>
+                <tr><td colSpan={6} className="py-2 text-muted-foreground">No products yet.</td></tr>
               )}
             </tbody>
           </table>
         </div>
 
         {canManage && (
-          <form onSubmit={add} className="grid gap-3 md:grid-cols-5 md:items-end">
+          <form onSubmit={add} className="grid gap-3 md:grid-cols-4 md:items-end">
             <Field label="Model" id="product-name">
               <Input id="product-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Redmi 15C" required />
             </Field>
@@ -167,7 +202,23 @@ function ProductsCard({ products, canManage, onSave }: {
               <Input id="product-price" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)}
                 placeholder="32000" aria-invalid={price !== '' && !cashPrice} required />
             </Field>
-            <Button type="submit" disabled={!cashPrice || name.trim().length < 2}>Add product</Button>
+            {category === 'mobile' && (
+              <Field label="PTA status" id="product-pta">
+                <select id="product-pta" className={selectClass} value={pta} onChange={(e) => setPta(e.target.value as PtaStatus)}>
+                  <option value="approved">{PTA_LABELS.approved}</option>
+                  <option value="non_pta">{PTA_LABELS.non_pta}</option>
+                </select>
+              </Field>
+            )}
+            <Field label="One-time charges at signing (Rs)" id="product-charges">
+              <Input id="product-charges" inputMode="decimal" value={charges} onChange={(e) => setCharges(e.target.value)}
+                aria-invalid={oneTimeCharges === null} />
+            </Field>
+            <Field label="Charges description" id="product-charges-label">
+              <Input id="product-charges-label" value={chargesLabel} onChange={(e) => setChargesLabel(e.target.value)}
+                placeholder="Registration and number plate" maxLength={100} />
+            </Field>
+            <Button type="submit" disabled={!valid}>Add product</Button>
           </form>
         )}
       </CardContent>
@@ -294,12 +345,16 @@ interface PlanDraft {
   rounding: number;
   guarantors: number;
   documents: string;
+  cheques: string;
+  ptaOnly: boolean;
+  islamic: boolean;
 }
 
 const EMPTY_PLAN: PlanDraft = {
   name: '', category: '', method: 'installment_price', rate: '', fixedCharge: '', tenures: [3, 6, 9, 12],
   minAdvancePercent: '25', minAdvanceAmount: '0', feeAmount: '0', feePercent: '0', maxChargePercent: '50',
   rounding: 100, guarantors: 1, documents: 'Customer CNIC copy, Guarantor CNIC copy',
+  cheques: '0', ptaOnly: false, islamic: false,
 };
 
 /** Validate a plan draft into a database row; returns an error message instead when invalid. */
@@ -320,6 +375,10 @@ export function planDraftToRow(draft: PlanDraft): Partial<FinancingPlan> | strin
   if (minAdvance === null || fee === null) return 'Enter valid amounts.';
   if (feeBp === null || feeBp > 2_000) return 'Fee % must be between 0 and 20.';
   if (maxCharge === null || maxCharge > 20_000) return 'Markup cap must be between 0 and 200%.';
+  if (!/^\d{1,2}$/.test(draft.cheques) || Number(draft.cheques) > 60) return 'Post-dated cheques must be 0–60.';
+  if (draft.islamic && draft.method === 'reducing_balance_monthly') {
+    return 'Islamic plans need a fixed sale price; reducing-balance pricing is not allowed.';
+  }
   return {
     name: draft.name.trim(),
     category: draft.category || null,
@@ -335,6 +394,9 @@ export function planDraftToRow(draft: PlanDraft): Partial<FinancingPlan> | strin
     rounding_unit_paisa: draft.rounding,
     guarantors_required: draft.guarantors,
     documents_required: draft.documents.split(',').map((d) => d.trim()).filter(Boolean),
+    post_dated_cheques_required: Number(draft.cheques),
+    requires_pta_approved: draft.ptaOnly,
+    islamic_mode: draft.islamic,
     is_active: true,
   };
 }
@@ -464,6 +526,19 @@ function PlansCard({ plans, canManage, onSave }: {
               <Field label="Documents (comma separated)" id="plan-docs">
                 <Input id="plan-docs" value={draft.documents} onChange={(e) => update('documents', e.target.value)} />
               </Field>
+              <Field label="Post-dated cheques required" id="plan-cheques">
+                <Input id="plan-cheques" inputMode="numeric" value={draft.cheques} onChange={(e) => update('cheques', e.target.value)} />
+              </Field>
+            </div>
+            <div className="flex flex-wrap gap-6 text-sm">
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={draft.ptaOnly} onChange={(e) => update('ptaOnly', e.target.checked)} />
+                PTA-approved phones only
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={draft.islamic} onChange={(e) => update('islamic', e.target.checked)} />
+                Islamic plan (fixed sale price, no reducing-balance pricing)
+              </label>
             </div>
             <fieldset>
               <legend className="text-sm font-medium">Tenures offered (months)</legend>
@@ -486,6 +561,104 @@ function PlansCard({ plans, canManage, onSave }: {
             <Button type="submit">Add plan</Button>
           </form>
         )}
+      </CardContent>
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Import / export
+// ---------------------------------------------------------------------------
+
+function download(filename: string, type: string, content: string) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+/** First due date for exported quotes: one month from today (local date). */
+function nextMonthDate(): string {
+  const date = new Date();
+  date.setMonth(date.getMonth() + 1);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function ImportExportCard({ products, plans, prices, canManage }: {
+  products: ReturnType<typeof useProducts>['data'] & object;
+  plans: FinancingPlan[];
+  prices: ReturnType<typeof usePriceList>['data'] & object;
+  canManage: boolean;
+}) {
+  const importCatalog = useImportCatalog();
+  const [result, setResult] = useState<ImportResult | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+
+  const readFile = async (file: File | undefined) => {
+    setStatus(null);
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) { setResult(null); setStatus('The file must be 2 MB or smaller.'); return; }
+    setResult(parseCatalogCsv(await file.text()));
+  };
+
+  const runImport = async () => {
+    if (!result?.products.length) return;
+    try {
+      const { imported, skipped } = await importCatalog.mutateAsync(result.products);
+      setStatus(`Imported ${imported} product(s).${skipped.length ? ` Skipped existing: ${skipped.join(', ')}.` : ''}`);
+      setResult(null);
+    } catch (error) {
+      console.error('Catalogue import failed', error);
+      setStatus('Import stopped with an error. Some products may already be saved; check the list above before importing again (existing names are skipped).');
+    }
+  };
+
+  const exportForAssistant = () => {
+    const records = buildAgentCatalog(products, plans, prices, nextMonthDate());
+    download('catalogue-for-assistant.json', 'application/json', JSON.stringify(records, null, 2));
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Import and export</CardTitle>
+        <CardDescription>
+          Import products and price lists from a CSV you are allowed to use (your own price sheet or a
+          licensed dataset). Export every product&apos;s terms as JSON for a chat or voice assistant.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" onClick={() => download('catalogue-template.csv', 'text/csv', CATALOG_CSV_TEMPLATE)}>
+            Download CSV template
+          </Button>
+          <Button type="button" variant="outline" onClick={exportForAssistant} disabled={products.length === 0}>
+            Export for assistant (JSON)
+          </Button>
+        </div>
+
+        {canManage && (
+          <div className="space-y-2">
+            <Label htmlFor="catalogue-csv">Import CSV</Label>
+            <Input id="catalogue-csv" type="file" accept=".csv,text/csv" onChange={(e) => readFile(e.target.files?.[0])} />
+            {result && (
+              <div className="space-y-2 text-sm">
+                <p>{result.products.length} valid row(s), {result.errors.length} with problems.</p>
+                {result.errors.length > 0 && (
+                  <ul className="max-h-40 list-disc overflow-y-auto pl-5 text-destructive">
+                    {result.errors.map((error) => <li key={`${error.line}-${error.message}`}>Line {error.line}: {error.message}</li>)}
+                  </ul>
+                )}
+                <Button type="button" onClick={runImport} disabled={!result.products.length || importCatalog.isPending}>
+                  {importCatalog.isPending ? 'Importing…' : `Import ${result.products.length} product(s)`}
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+        {status && <p role="status" className="text-sm">{status}</p>}
       </CardContent>
     </Card>
   );

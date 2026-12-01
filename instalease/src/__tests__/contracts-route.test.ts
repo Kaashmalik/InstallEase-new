@@ -57,7 +57,10 @@ const aliRedmi = {
   advance: { mode: 'amount', value: '10000' },
   months: 6,
   firstDueDate: '2027-01-10',
+  verification: { documentsCollected: DEMO_PLANS.mobilePriceList.documents_required, postDatedCheques: 0 },
 };
+
+const bikeVerification = { documentsCollected: DEMO_PLANS.motorcycleFlat.documents_required, postDatedCheques: 1 };
 
 describe('POST /api/contracts', () => {
   it('rejects anonymous callers and customers', async () => {
@@ -95,10 +98,11 @@ describe('POST /api/contracts', () => {
       productId: DEMO_PRODUCTS.hondaCd70.product_id,
       advance: { mode: 'percent', value: '30' },
       months: 12,
+      verification: bikeVerification,
     });
     expect(rpc.mock.calls[0][1]).toEqual({
       p_application: expect.objectContaining({
-        down_payment: 4_950_000, charge: 2_079_000, upfront_fee: 200_000,
+        down_payment: 4_950_000, charge: 2_079_000, upfront_fee: 550_000, // 2,000 file + 3,500 registration
         regular_installment: 1_136_000, final_installment: 1_133_000,
       }),
     });
@@ -120,9 +124,49 @@ describe('POST /api/contracts', () => {
     expect((await post(POST, { ...aliRedmi, planId: '7d0c6f2e-6a51-4c55-9a1e-2f6f0b0d1aff' })).status).toBe(404);
   });
 
-  it('a plan for another category is not available for the product', async () => {
-    const response = await post(POST, { ...aliRedmi, planId: DEMO_PLANS.motorcycleFlat.plan_id });
-    expect(response.status).toBe(404);
+  it('refuses a plan for another category or a non-PTA phone on a PTA-only plan', async () => {
+    const category = await post(POST, { ...aliRedmi, planId: DEMO_PLANS.motorcycleFlat.plan_id });
+    expect(category.status).toBe(422);
+    const nonPta = await post(POST, { ...aliRedmi, productId: DEMO_PRODUCTS.nonPtaPhone.product_id });
+    expect(nonPta.status).toBe(422);
+    expect(await nonPta.json()).toEqual({ error: 'This plan only finances PTA-approved phones.' });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('requires every listed document and the post-dated cheques', async () => {
+    const docs = await post(POST, { ...aliRedmi, verification: { documentsCollected: ['Customer CNIC copy'], postDatedCheques: 0 } });
+    expect(docs.status).toBe(422);
+    expect(((await docs.json()) as { error: string }).error).toMatch(/Documents not collected: Guarantor CNIC copy, Customer photo/);
+
+    const cheques = await post(POST, {
+      ...aliRedmi,
+      guarantorIds: [aliRedmi.guarantorIds[0], '7d0c6f2e-6a51-4c55-9a1e-2f6f0b0d1a04'],
+      planId: DEMO_PLANS.motorcycleFlat.plan_id,
+      productId: DEMO_PRODUCTS.hondaCd70.product_id,
+      months: 12,
+      advance: { mode: 'amount', value: '50000' },
+      verification: { ...bikeVerification, postDatedCheques: 0 },
+    });
+    expect(cheques.status).toBe(422);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('sends a bank-style reducing-balance EV deal with the checklist', async () => {
+    const response = await post(POST, {
+      ...aliRedmi,
+      planId: DEMO_PLANS.bankReducing.plan_id,
+      productId: DEMO_PRODUCTS.electricScooter.product_id,
+      advance: { mode: 'percent', value: '15' },
+      months: 12,
+      verification: { documentsCollected: DEMO_PLANS.bankReducing.documents_required, postDatedCheques: 6 },
+    });
+    expect(response.status).toBe(201);
+    expect(rpc.mock.calls[0][1]).toEqual({
+      p_application: expect.objectContaining({
+        down_payment: 4_200_000, charge: 3_206_245, upfront_fee: 350_000,
+        regular_installment: 2_250_500, final_installment: 2_250_745, post_dated_cheques: 6,
+      }),
+    });
   });
 
   it('maps database refusals without leaking internals', async () => {

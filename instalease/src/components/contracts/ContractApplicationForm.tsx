@@ -32,10 +32,13 @@ import {
 import {
   planLimits,
   planOptions,
+  planProductIssues,
   plansForCategory,
   priceListLookup,
   describePlan,
   PRICING_METHOD_LABELS,
+  productDealFields,
+  PTA_LABELS,
   upfrontFee,
   type AdvanceInput,
 } from '@/lib/domain/financing-plans';
@@ -79,6 +82,8 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
   const [advanceValue, setAdvanceValue] = useState('');
   const [months, setMonths] = useState<number | null>(null);
   const [firstDueDate, setFirstDueDate] = useState('');
+  const [documentsCollected, setDocumentsCollected] = useState<string[]>([]);
+  const [postDatedCheques, setPostDatedCheques] = useState('0');
   const [submitError, setSubmitError] = useState<string | null>(null);
   // One key per application: a retried or double-clicked submit is not duplicated.
   const [applicationKey, setApplicationKey] = useState(() => crypto.randomUUID());
@@ -94,22 +99,31 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
   const product = activeProducts.find((p) => p.product_id === productId);
   const availablePlans = product ? plansForCategory(plans, product.category) : [];
   const plan = availablePlans.find((p) => p.plan_id === planId);
-  const cashPrice = product ? dbMoneyToPaisa(product.cash_price) : null;
+  const productFields = product ? productDealFields(product) : null;
+  const cashPrice = productFields?.cashPrice ?? null;
   const advance = parseAdvance(advanceMode, advanceValue);
+  const productIssues = plan && product ? planProductIssues(plan, product) : [];
 
-  const options = plan && cashPrice !== null && advance && firstDueDate
-    ? planOptions(plan, { cashPrice, advance, firstDueDate }, (m) => priceListLookup(prices, productId, m))
+  const options = plan && productFields && advance && firstDueDate && productIssues.length === 0
+    ? planOptions(plan, { ...productFields, advance, firstDueDate }, (m) => priceListLookup(prices, productId, m))
     : [];
   const selected = options.find((option) => option.installmentCount === months);
   const quote = selected?.result.ok ? selected.result.quote : null;
   const guarantorsRequired = plan?.guarantors_required ?? 0;
+  const chequesRequired = plan?.post_dated_cheques_required ?? 0;
+  const chequeCount = /^\d{1,2}$/.test(postDatedCheques) ? Number(postDatedCheques) : 0;
+  const missingDocuments = plan ? plan.documents_required.filter((doc) => !documentsCollected.includes(doc)) : [];
   const customer = customers?.find((c) => c.customer_id === customerId);
 
   const toggleGuarantor = (id: string, checked: boolean) =>
     setGuarantorIds((current) => (checked ? [...current, id] : current.filter((g) => g !== id)));
+  const toggleDocument = (doc: string, checked: boolean) =>
+    setDocumentsCollected((current) => (checked ? [...current, doc] : current.filter((d) => d !== doc)));
 
+  const verificationComplete = guarantorIds.length >= guarantorsRequired &&
+    missingDocuments.length === 0 && chequeCount >= chequesRequired;
   const canSubmit = !!customerId && !!quote && !!plan && !!months &&
-    guarantorIds.length >= guarantorsRequired && !createApplication.isPending;
+    verificationComplete && !createApplication.isPending;
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -125,6 +139,7 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
         advance: { mode: advanceMode, value: advanceValue },
         months,
         firstDueDate,
+        verification: { documentsCollected, postDatedCheques: chequeCount },
       });
       setApplicationKey(crypto.randomUUID());
       onSuccess?.();
@@ -234,10 +249,51 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
             {plan.min_advance_basis_points > 0 && ` (${formatPercent(plan.min_advance_basis_points)} of cash price)`}
             {upfrontFee(plan, cashPrice) > 0 && ` · File/processing fee ${formatPkr(upfrontFee(plan, cashPrice))}`}
           </p>
-          {plan.documents_required.length > 0 && (
-            <p>Documents: {plan.documents_required.join(', ')}</p>
+          {product && productFields && productFields.oneTimeCharges > 0 && (
+            <p>
+              {product.one_time_charges_label || 'One-time charges'}: {formatPkr(productFields.oneTimeCharges)} at
+              signing (not financed)
+            </p>
+          )}
+          {product?.category === 'mobile' && <p>Handset: {PTA_LABELS[product.pta_status]}</p>}
+          {plan.islamic_mode && (
+            <p>Islamic plan: the sale price is fixed when the agreement is signed.</p>
           )}
         </div>
+      )}
+
+      {productIssues.length > 0 && (
+        <ul role="alert" className="list-disc space-y-1 pl-5 text-sm text-destructive">
+          {productIssues.map((issue) => <li key={issue}>{issue}</li>)}
+        </ul>
+      )}
+
+      {plan && (plan.documents_required.length > 0 || chequesRequired > 0) && (
+        <fieldset className="space-y-2 rounded-md border p-3">
+          <legend className="px-1 text-sm font-medium">Verification checklist</legend>
+          {plan.documents_required.map((doc) => (
+            <label key={doc} className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={documentsCollected.includes(doc)}
+                onChange={(event) => toggleDocument(doc, event.target.checked)}
+              />
+              {doc} collected and checked
+            </label>
+          ))}
+          {chequesRequired > 0 && (
+            <div className="flex items-center gap-2 text-sm">
+              <Label htmlFor="post_dated_cheques">Post-dated cheques received ({chequesRequired} required)</Label>
+              <Input
+                id="post_dated_cheques"
+                className="w-20"
+                inputMode="numeric"
+                value={postDatedCheques}
+                onChange={(event) => setPostDatedCheques(event.target.value)}
+              />
+            </div>
+          )}
+        </fieldset>
       )}
 
       {/* 3. Advance, tenure, first due date */}
@@ -403,8 +459,11 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
         </Card>
       )}
 
-      {quote && guarantorIds.length < guarantorsRequired && (
-        <p className="text-sm text-destructive">Select {guarantorsRequired} guarantor(s) to continue.</p>
+      {quote && !verificationComplete && (
+        <p className="text-sm text-destructive">
+          Complete verification to continue: {guarantorsRequired} guarantor(s), every listed document
+          {chequesRequired > 0 ? `, ${chequesRequired} post-dated cheque(s)` : ''}.
+        </p>
       )}
       {submitError && <p role="alert" className="text-sm text-destructive">{submitError}</p>}
 

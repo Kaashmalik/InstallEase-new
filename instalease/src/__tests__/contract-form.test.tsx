@@ -56,12 +56,17 @@ function choose(label: RegExp, option: RegExp) {
   fireEvent.click(screen.getByRole('option', { name: option }));
 }
 
-function aliRedmi({ guarantor = true } = {}) {
+function tickDocuments(docs: readonly string[]) {
+  for (const doc of docs) fireEvent.click(screen.getByRole('checkbox', { name: `${doc} collected and checked` }));
+}
+
+function aliRedmi({ guarantor = true, documents = true } = {}) {
   render(<ContractApplicationForm />);
   choose(/^Customer/, /^Ali -/);
   if (guarantor) fireEvent.click(screen.getByRole('checkbox', { name: /Usman/ }));
   choose(/^Product/, /^Redmi 15C/);
   choose(/^Financing Plan/, /price list/);
+  if (documents) tickDocuments(DEMO_PLANS.mobilePriceList.documents_required);
   fireEvent.change(screen.getByRole('textbox', { name: /^Advance/ }), { target: { value: '10000' } });
   fireEvent.change(screen.getByLabelText(/First Due Date/), { target: { value: '2027-01-10' } });
   choose(/^Tenure/, /^6 months$/);
@@ -76,7 +81,8 @@ describe('Ali buys a Redmi 15C on installments', () => {
     expect(screen.getAllByText('Rs 10,000.00').length).toBeGreaterThan(0); // due at signing
     expect(screen.getAllByText('Rs 5,833.00').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Rs 5,835.00').length).toBeGreaterThan(0);
-    expect(screen.getByText('Customer CNIC copy, Guarantor CNIC copy, Customer photo', { exact: false })).toBeTruthy();
+    expect(screen.getByText('Handset: PTA approved')).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Verification checklist' })).toBeTruthy();
   });
 
   it('lists every tenure from the shop price list', () => {
@@ -99,13 +105,29 @@ describe('Ali buys a Redmi 15C on installments', () => {
       months: 6,
       firstDueDate: '2027-01-10',
       applicationKey: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      verification: { documentsCollected: DEMO_PLANS.mobilePriceList.documents_required, postDatedCheques: 0 },
     })));
   });
 
   it('requires the plan\'s guarantor before submitting', () => {
     aliRedmi({ guarantor: false });
-    expect(screen.getByText('Select 1 guarantor(s) to continue.')).toBeTruthy();
+    expect(screen.getByText(/Complete verification to continue/)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Create Application' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('requires every listed document to be collected', () => {
+    aliRedmi({ documents: false });
+    expect((screen.getByRole('button', { name: 'Create Application' }) as HTMLButtonElement).disabled).toBe(true);
+    tickDocuments(DEMO_PLANS.mobilePriceList.documents_required);
+    expect((screen.getByRole('button', { name: 'Create Application' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('refuses a non-PTA phone on the PTA-only plan', () => {
+    render(<ContractApplicationForm />);
+    choose(/^Product/, /non-PTA/);
+    choose(/^Financing Plan/, /price list/);
+    expect(screen.getByText('This plan only finances PTA-approved phones.')).toBeTruthy();
+    expect(screen.getByText('Handset: Non-PTA')).toBeTruthy();
   });
 
   it('flags an advance below the plan minimum', () => {
@@ -132,6 +154,9 @@ describe('Bilal buys a Honda CD 70', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /Kamran/ }));
     choose(/^Product/, /^Honda CD 70/);
     choose(/^Financing Plan/, /Bike/);
+    tickDocuments(DEMO_PLANS.motorcycleFlat.documents_required);
+    fireEvent.change(screen.getByLabelText(/Post-dated cheques received/), { target: { value: '1' } });
+    expect(screen.getByText(/Registration and number plate: Rs 3,500.00 at signing/)).toBeTruthy();
     choose(/Advance type/, /% of cash/);
     fireEvent.change(screen.getByRole('textbox', { name: /^Advance/ }), { target: { value: '30' } });
     fireEvent.change(screen.getByLabelText(/First Due Date/), { target: { value: '2027-02-01' } });
@@ -140,7 +165,7 @@ describe('Bilal buys a Honda CD 70', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Choose 12 months' }));
     expect(screen.getByText('= Rs 49,500.00')).toBeTruthy();
     expect(screen.getAllByText('Rs 11,360.00').length).toBeGreaterThan(0);
-    expect(screen.getByText('Rs 51,500.00')).toBeTruthy(); // due at signing: advance + 2,000 file charges
+    expect(screen.getByText('Rs 55,000.00')).toBeTruthy(); // due at signing: advance + 2,000 file + 3,500 registration
     expect(screen.getByText('Not assessed (no income on file)')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Create Application' }) as HTMLButtonElement).disabled).toBe(false);
   });
