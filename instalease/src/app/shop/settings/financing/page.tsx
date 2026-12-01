@@ -27,6 +27,7 @@ import {
   PRICING_METHOD_LABELS,
   PRODUCT_CATEGORIES,
   PTA_LABELS,
+  type Financier,
   type FinancingPlan,
   type ProductCategory,
   type PtaStatus,
@@ -42,6 +43,12 @@ import {
   type FinancingMethod,
 } from '@/lib/domain/installments';
 import { dbMoneyToPaisa } from '@/lib/domain/balances';
+import {
+  describeSolar,
+  parseSolarAttributes,
+  SOLAR_SYSTEM_TYPES,
+  SOLAR_TYPE_LABELS,
+} from '@/lib/domain/solar';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -112,9 +119,17 @@ function ProductsCard({ products, canManage, onSave }: {
   const [pta, setPta] = useState<PtaStatus>('approved');
   const [charges, setCharges] = useState('0');
   const [chargesLabel, setChargesLabel] = useState('');
+  const [solar, setSolar] = useState({ size: '', type: 'hybrid', netMetering: false, battery: true, roof: '', load: '' });
   const cashPrice = parsePkr(price);
   const oneTimeCharges = parsePkr(charges);
-  const valid = !!cashPrice && name.trim().length >= 2 && oneTimeCharges !== null;
+  const solarSpecs = category === 'solar'
+    ? parseSolarAttributes({
+      system_size_kw: Number(solar.size), system_type: solar.type, net_metering_included: solar.netMetering,
+      battery_included: solar.battery, roof_area_sqft: solar.roof, ideal_load: solar.load,
+    })
+    : null;
+  const valid = !!cashPrice && name.trim().length >= 2 && oneTimeCharges !== null &&
+    (category !== 'solar' || !!solarSpecs);
 
   const add = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -129,6 +144,7 @@ function ProductsCard({ products, canManage, onSave }: {
         pta_status: category === 'mobile' ? pta : 'not_applicable',
         one_time_charges: rupees(oneTimeCharges),
         one_time_charges_label: oneTimeCharges > 0 ? chargesLabel.trim() || null : null,
+        attributes: solarSpecs ? { ...solarSpecs } : {},
         is_active: true,
       },
     }, 'Product added.');
@@ -157,6 +173,10 @@ function ProductsCard({ products, canManage, onSave }: {
                   <td className="py-1 pr-3">{formatPkr(dbMoneyToPaisa(product.cash_price))}</td>
                   <td className="py-1 pr-3 text-xs">
                     {product.category === 'mobile' && PTA_LABELS[product.pta_status]}
+                    {product.category === 'solar' && (() => {
+                      const specs = parseSolarAttributes(product.attributes);
+                      return specs ? describeSolar(specs) : 'Specs missing';
+                    })()}
                     {dbMoneyToPaisa(product.one_time_charges) > 0 &&
                       ` ${product.one_time_charges_label || 'One-time charges'} ${formatPkr(dbMoneyToPaisa(product.one_time_charges))}`}
                   </td>
@@ -209,6 +229,41 @@ function ProductsCard({ products, canManage, onSave }: {
                   <option value="non_pta">{PTA_LABELS.non_pta}</option>
                 </select>
               </Field>
+            )}
+            {category === 'solar' && (
+              <>
+                <Field label="System size (kW)" id="product-solar-size">
+                  <Input id="product-solar-size" inputMode="decimal" value={solar.size}
+                    onChange={(e) => setSolar({ ...solar, size: e.target.value })} placeholder="5"
+                    aria-invalid={solar.size !== '' && !solarSpecs} />
+                </Field>
+                <Field label="System type" id="product-solar-type">
+                  <select id="product-solar-type" className={selectClass} value={solar.type}
+                    onChange={(e) => setSolar({ ...solar, type: e.target.value })}>
+                    {SOLAR_SYSTEM_TYPES.map((t) => <option key={t} value={t}>{SOLAR_TYPE_LABELS[t]}</option>)}
+                  </select>
+                </Field>
+                <Field label="Roof area needed (sq ft)" id="product-solar-roof">
+                  <Input id="product-solar-roof" inputMode="numeric" value={solar.roof}
+                    onChange={(e) => setSolar({ ...solar, roof: e.target.value })} placeholder="350" />
+                </Field>
+                <Field label="Suits (typical load)" id="product-solar-load">
+                  <Input id="product-solar-load" value={solar.load}
+                    onChange={(e) => setSolar({ ...solar, load: e.target.value })} placeholder="2 ACs, fridge, fans" />
+                </Field>
+                <div className="flex items-center gap-4 text-sm md:col-span-2">
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" checked={solar.netMetering}
+                      onChange={(e) => setSolar({ ...solar, netMetering: e.target.checked })} />
+                    Net metering included
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" checked={solar.battery}
+                      onChange={(e) => setSolar({ ...solar, battery: e.target.checked })} />
+                    Battery included
+                  </label>
+                </div>
+              </>
             )}
             <Field label="One-time charges at signing (Rs)" id="product-charges">
               <Input id="product-charges" inputMode="decimal" value={charges} onChange={(e) => setCharges(e.target.value)}
@@ -348,13 +403,14 @@ interface PlanDraft {
   cheques: string;
   ptaOnly: boolean;
   islamic: boolean;
+  financier: Financier;
 }
 
 const EMPTY_PLAN: PlanDraft = {
   name: '', category: '', method: 'installment_price', rate: '', fixedCharge: '', tenures: [3, 6, 9, 12],
   minAdvancePercent: '25', minAdvanceAmount: '0', feeAmount: '0', feePercent: '0', maxChargePercent: '50',
   rounding: 100, guarantors: 1, documents: 'Customer CNIC copy, Guarantor CNIC copy',
-  cheques: '0', ptaOnly: false, islamic: false,
+  cheques: '0', ptaOnly: false, islamic: false, financier: 'shop',
 };
 
 /** Validate a plan draft into a database row; returns an error message instead when invalid. */
@@ -397,6 +453,7 @@ export function planDraftToRow(draft: PlanDraft): Partial<FinancingPlan> | strin
     post_dated_cheques_required: Number(draft.cheques),
     requires_pta_approved: draft.ptaOnly,
     islamic_mode: draft.islamic,
+    financed_by: draft.financier,
     is_active: true,
   };
 }
@@ -525,6 +582,13 @@ function PlansCard({ plans, canManage, onSave }: {
               </Field>
               <Field label="Documents (comma separated)" id="plan-docs">
                 <Input id="plan-docs" value={draft.documents} onChange={(e) => update('documents', e.target.value)} />
+              </Field>
+              <Field label="Financed by" id="plan-financier">
+                <select id="plan-financier" className={selectClass} value={draft.financier}
+                  onChange={(e) => update('financier', e.target.value as Financier)}>
+                  <option value="shop">This shop (installment contract)</option>
+                  <option value="partner_bank">Partner bank (quote and referral only)</option>
+                </select>
               </Field>
               <Field label="Post-dated cheques required" id="plan-cheques">
                 <Input id="plan-cheques" inputMode="numeric" value={draft.cheques} onChange={(e) => update('cheques', e.target.value)} />

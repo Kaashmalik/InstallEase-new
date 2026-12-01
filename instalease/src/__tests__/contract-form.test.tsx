@@ -177,5 +177,47 @@ it('warns that approval is disabled until financing terms are signed off', () =>
 });
 
 it('keeps the demo price list consistent with the product', () => {
-  expect(DEMO_PRICE_LIST.every((row) => row.product_id === DEMO_PRODUCTS.redmi15c.product_id)).toBe(true);
+  const ids = new Set(Object.values(DEMO_PRODUCTS).map((product) => product.product_id));
+  expect(DEMO_PRICE_LIST.every((row) => ids.has(row.product_id))).toBe(true);
+});
+
+describe('Solar on installments', () => {
+  const submit = () => screen.getByRole('button', { name: 'Create Application' }) as HTMLButtonElement;
+
+  it('sizes a system from the bill, then needs the site before submitting', async () => {
+    render(<ContractApplicationForm />);
+    choose(/^Customer/, /^Ali -/);
+    fireEvent.click(screen.getByRole('checkbox', { name: /Usman/ }));
+    fireEvent.change(screen.getByLabelText('Bill amount (Rs)'), { target: { value: '45000' } });
+    expect(screen.getByText(/About 818 units a month → about 6.8 kW needed/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+    choose(/^Financing Plan/, /Solar easy installments/);
+    tickDocuments(DEMO_PLANS.solarVendor.documents_required);
+    fireEvent.change(screen.getByRole('textbox', { name: /^Advance/ }), { target: { value: '405000' } });
+    fireEvent.change(screen.getByLabelText(/First Due Date/), { target: { value: '2027-01-10' } });
+    choose(/^Tenure/, /^12 months$/);
+    expect(screen.getAllByText('Rs 1,512,000.00').length).toBeGreaterThan(0);
+    expect(submit().disabled).toBe(true);
+
+    fireEvent.change(screen.getByLabelText('Electricity meter'), { target: { value: 'single' } });
+    fireEvent.change(screen.getByLabelText('Property'), { target: { value: 'tenant' } });
+    expect(screen.getByText(/apply for a meter upgrade/)).toBeTruthy();
+    expect(screen.getByText(/landlord NOC is required/)).toBeTruthy();
+    expect(submit().disabled).toBe(false);
+    fireEvent.click(submit());
+    await waitFor(() => expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({
+      productId: DEMO_PRODUCTS.solar10kw.product_id,
+      planId: DEMO_PLANS.solarVendor.plan_id,
+      months: 12,
+      site: { meterPhase: 'single', occupancy: 'tenant' },
+    })));
+  });
+
+  it('shows partner-bank plans as estimates that cannot become applications', () => {
+    render(<ContractApplicationForm />);
+    choose(/^Product/, /^5 kW hybrid/);
+    choose(/^Financing Plan/, /partner bank/);
+    expect(screen.getByText(/Partner bank plan: this is an estimate/)).toBeTruthy();
+    expect(submit().disabled).toBe(true);
+  });
 });

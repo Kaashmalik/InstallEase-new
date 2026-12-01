@@ -15,11 +15,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createServerClient } from '@/lib/supabase/server';
 import {
+  canCreateApplication,
+  PARTNER_BANK_NOTICE,
   planProductIssues,
   priceListLookup,
   productDealFields,
   quotePlanDeal,
 } from '@/lib/domain/financing-plans';
+import { parseSolarAttributes, solarSiteNotes } from '@/lib/domain/solar';
 import { loadPlanContext, parseAdvance, planDealSchema, readJson, requireStaff } from '@/lib/server/financing';
 
 const applicationSchema = planDealSchema.extend({
@@ -31,6 +34,11 @@ const applicationSchema = planDealSchema.extend({
     documentsCollected: z.array(z.string().max(200)).max(30).default([]),
     postDatedCheques: z.number().int().min(0).max(60).default(0),
   }).default({ documentsCollected: [], postDatedCheques: 0 }),
+  /** Solar only: the customer's meter and property situation. */
+  site: z.object({
+    meterPhase: z.enum(['single', 'three', 'unknown']),
+    occupancy: z.enum(['owner', 'tenant', 'unknown']),
+  }).optional(),
 });
 
 /** Database refusals → HTTP status; messages are safe, written in the function. */
@@ -52,7 +60,23 @@ export async function POST(request: NextRequest) {
   if (!context) return NextResponse.json({ error: 'Plan or product not available' }, { status: 404 });
   const { plan, product } = context;
 
+  if (!canCreateApplication(plan)) {
+    return NextResponse.json({ error: PARTNER_BANK_NOTICE }, { status: 422 });
+  }
+
   const problems = [...planProductIssues(plan, product)];
+  let solarNotes: string[] = [];
+  if (product.category === 'solar') {
+    const specs = parseSolarAttributes(product.attributes);
+    if (!specs) problems.push('This solar product has no valid system specs.');
+    if (!body.site || body.site.meterPhase === 'unknown' || body.site.occupancy === 'unknown') {
+      problems.push('Record the customer\'s meter phase and property occupancy for solar.');
+    } else if (specs) {
+      const site = solarSiteNotes(specs, body.site);
+      problems.push(...site.blockers);
+      solarNotes = site.notes;
+    }
+  }
   if (body.guarantorIds.length < plan.guarantors_required) {
     problems.push(`This plan requires ${plan.guarantors_required} guarantor(s).`);
   }
@@ -92,7 +116,7 @@ export async function POST(request: NextRequest) {
       calculation_version: quote.calculationVersion,
       documents_collected: body.verification.documentsCollected,
       post_dated_cheques: body.verification.postDatedCheques,
-      snapshot: { quote, plan, product },
+      snapshot: { quote, plan, product, ...(body.site ? { site: body.site, siteNotes: solarNotes } : {}) },
     },
   });
 

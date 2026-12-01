@@ -140,6 +140,7 @@ export type QuoteErrorCode =
   | 'CHARGE_REQUIRED'
   | 'CHARGE_EXCEEDS_LIMIT'
   | 'INSTALLMENT_PRICE_BELOW_CASH'
+  | 'PRICE_NOT_LISTED'
   | 'INVALID_RATE'
   | 'INVALID_ROUNDING'
   | 'ROUNDING_TOO_COARSE'
@@ -367,7 +368,10 @@ export function validateQuoteInput(input: QuoteInput, limits: QuoteLimits = DEFA
     errors.push({ field: 'installmentCount', code: 'COUNT_NOT_OFFERED' });
   }
   if (input.method === 'installment_price' && !isAmount(input.installmentPrice)) {
-    errors.push({ field: 'installmentPrice', code: 'INVALID_AMOUNT' });
+    errors.push({
+      field: 'installmentPrice',
+      code: input.installmentPrice === undefined ? 'PRICE_NOT_LISTED' : 'INVALID_AMOUNT',
+    });
   }
   if (RATE_METHODS.includes(input.method) && !isRate(input.rateBasisPoints)) {
     errors.push({ field: 'rateBasisPoints', code: 'INVALID_RATE' });

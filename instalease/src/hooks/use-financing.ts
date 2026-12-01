@@ -13,6 +13,7 @@ import { queryKeys } from '@/lib/query-keys';
 import type { FinancingPlan, Product, ProductInstallmentPrice } from '@/lib/domain/financing-plans';
 import type { Quote, QuoteError } from '@/lib/domain/installments';
 import type { ImportedProduct } from '@/lib/domain/catalog-io';
+import type { SolarSite } from '@/lib/domain/solar';
 
 const financingKeys = {
   products: (shopId: string) => ['financing', 'products', shopId] as const,
@@ -32,7 +33,7 @@ export function useProducts() {
     queryFn: async (): Promise<Product[]> => {
       const { data, error } = await supabase
         .from('products')
-        .select('product_id, name, brand, category, cash_price, pta_status, one_time_charges, one_time_charges_label, is_active')
+        .select('product_id, name, brand, category, cash_price, pta_status, one_time_charges, one_time_charges_label, attributes, is_active')
         .eq('shop_id', shopId as string)
         .order('name');
       if (error) throw error;
@@ -136,6 +137,7 @@ export function useImportCatalog() {
           pta_status: row.ptaStatus,
           one_time_charges: row.oneTimeCharges / 100,
           one_time_charges_label: row.oneTimeChargesLabel,
+          attributes: row.attributes ?? {},
         })))
         .select('product_id, name');
       if (error) throw error;
@@ -168,6 +170,8 @@ export interface ApplicationRequest {
   firstDueDate: string;
   /** Staff confirmation of the plan's verification requirements. */
   verification: { documentsCollected: string[]; postDatedCheques: number };
+  /** Solar only: meter phase and occupancy. */
+  site?: SolarSite;
 }
 
 export class ApplicationError extends Error {

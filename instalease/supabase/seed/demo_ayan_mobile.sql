@@ -5,7 +5,7 @@
 --   illustrative, not market quotes. NEVER load into production.
 -- * Mirrors src/lib/domain/demo-scenarios.ts; the golden tests in
 --   src/__tests__/financing-scenarios.test.ts check the same numbers.
--- * Requires migrations up to 20261202130000_financing_requirements.sql.
+-- * Requires migrations up to 20261202140000_solar_financing.sql.
 -- * Re-runnable: fixed IDs with ON CONFLICT DO NOTHING.
 --
 --   psql "$STAGING_DB_URL" -v ON_ERROR_STOP=1 -f supabase/seed/demo_ayan_mobile.sql
@@ -30,12 +30,29 @@ INSERT INTO public.products (product_id, shop_id, name, brand, category, cash_pr
   ('a7a00000-0000-4000-8000-0000000000b5', 'a7a00000-0000-4000-8000-000000000001', 'Electric scooter (illustrative)', 'Generic EV', 'motorcycle', 280000, 'not_applicable', 3500, 'Registration and number plate')
 ON CONFLICT (product_id) DO NOTHING;
 
+-- Solar systems (specs in attributes; sizes and prices illustrative).
+INSERT INTO public.products (product_id, shop_id, name, brand, category, cash_price, pta_status, attributes) VALUES
+  ('a7a00000-0000-4000-8000-0000000000b6', 'a7a00000-0000-4000-8000-000000000001', '3 kW hybrid solar with lithium battery (illustrative)', 'Generic', 'solar', 540000, 'not_applicable',
+    '{"system_size_kw": 3, "system_type": "hybrid", "net_metering_included": false, "battery_included": true, "ideal_load": "1 inverter AC, 1 fridge, 5 fans, 10 LED lights"}'),
+  ('a7a00000-0000-4000-8000-0000000000b7', 'a7a00000-0000-4000-8000-000000000001', '5 kW hybrid + net metering (illustrative)', 'Generic', 'solar', 820000, 'not_applicable',
+    '{"system_size_kw": 5, "system_type": "hybrid", "net_metering_included": true, "battery_included": true, "ideal_load": "2 inverter ACs, fridge, washing machine, water pump, fans and lights"}'),
+  ('a7a00000-0000-4000-8000-0000000000b8', 'a7a00000-0000-4000-8000-000000000001', '10 kW on-grid net metering (illustrative)', 'Generic', 'solar', 1350000, 'not_applicable',
+    '{"system_size_kw": 10, "system_type": "on_grid", "net_metering_included": true, "battery_included": false, "roof_area_sqft": 700, "ideal_load": "4 inverter ACs and full house load"}')
+ON CONFLICT (product_id) DO NOTHING;
+
 -- Price list: Redmi 15C on installments (cash 32,000).
 INSERT INTO public.product_installment_prices (product_id, shop_id, months, installment_price) VALUES
   ('a7a00000-0000-4000-8000-0000000000b1', 'a7a00000-0000-4000-8000-000000000001', 3, 38000),
   ('a7a00000-0000-4000-8000-0000000000b1', 'a7a00000-0000-4000-8000-000000000001', 6, 45000),
   ('a7a00000-0000-4000-8000-0000000000b1', 'a7a00000-0000-4000-8000-000000000001', 9, 48000),
-  ('a7a00000-0000-4000-8000-0000000000b1', 'a7a00000-0000-4000-8000-000000000001', 12, 52000)
+  ('a7a00000-0000-4000-8000-0000000000b1', 'a7a00000-0000-4000-8000-000000000001', 12, 52000),
+  -- Solar vendor price list (about 33% advance, 12–24 months).
+  ('a7a00000-0000-4000-8000-0000000000b6', 'a7a00000-0000-4000-8000-000000000001', 12, 604800),
+  ('a7a00000-0000-4000-8000-0000000000b6', 'a7a00000-0000-4000-8000-000000000001', 18, 633600),
+  ('a7a00000-0000-4000-8000-0000000000b7', 'a7a00000-0000-4000-8000-000000000001', 12, 917200),
+  ('a7a00000-0000-4000-8000-0000000000b7', 'a7a00000-0000-4000-8000-000000000001', 24, 995200),
+  ('a7a00000-0000-4000-8000-0000000000b8', 'a7a00000-0000-4000-8000-000000000001', 12, 1512000),
+  ('a7a00000-0000-4000-8000-0000000000b8', 'a7a00000-0000-4000-8000-000000000001', 24, 1638000)
 ON CONFLICT (product_id, months) DO NOTHING;
 
 INSERT INTO public.financing_plans (plan_id, shop_id, name, category, pricing_method, rate_basis_points,
@@ -65,6 +82,21 @@ INSERT INTO public.financing_plans (plan_id, shop_id, name, category, pricing_me
     'Islamic fixed price (Musawamah)', NULL, 'percent_of_cash_price', 2500,
     '{6,12}', 2000, 0, 5000, 100, 1,
     '{"Customer CNIC copy","Guarantor CNIC copy"}', 0, false, true)
+ON CONFLICT (plan_id) DO NOTHING;
+
+-- Solar: shop price list, and a partner-bank plan that is quote/referral only
+-- (a trigger refuses contracts on partner-bank plans).
+INSERT INTO public.financing_plans (plan_id, shop_id, name, category, pricing_method, rate_basis_points,
+  allowed_months, min_advance_basis_points, upfront_fee_amount, max_charge_basis_points, rounding_unit_paisa,
+  guarantors_required, documents_required, post_dated_cheques_required, requires_pta_approved, islamic_mode, financed_by) VALUES
+  ('a7a00000-0000-4000-8000-0000000000a7', 'a7a00000-0000-4000-8000-000000000001',
+    'Solar easy installments (price list)', 'solar', 'installment_price', NULL,
+    '{12,18,24}', 3000, 0, 5000, 100, 1,
+    '{"Customer CNIC copy","Guarantor CNIC copy","Paid electricity bill","Roof ownership proof or landlord NOC"}', 0, false, false, 'shop'),
+  ('a7a00000-0000-4000-8000-0000000000a8', 'a7a00000-0000-4000-8000-000000000001',
+    'Solar bank financing (partner bank)', 'solar', 'reducing_balance_monthly', 130,
+    '{36,60}', 2500, 0, 10000, 100, 0,
+    '{"Customer CNIC copy","Last 6 electricity bills","Bank statement or salary slip","Property ownership proof"}', 0, false, false, 'partner_bank')
 ON CONFLICT (plan_id) DO NOTHING;
 
 -- Customers and guarantors (fictitious) -------------------------------------

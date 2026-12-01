@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { describe, expect, it } from '@jest/globals';
 import { buildAgentCatalog, CATALOG_CSV_TEMPLATE, parseCatalogCsv, parseCsv } from '@/lib/domain/catalog-io';
-import { minimumAdvanceFor } from '@/lib/domain/financing-plans';
+import { minimumAdvanceFor, PARTNER_BANK_NOTICE } from '@/lib/domain/financing-plans';
 import { DEMO_PLANS, DEMO_PRICE_LIST, DEMO_PRODUCTS } from '@/lib/domain/demo-scenarios';
 
 describe('parseCsv', () => {
@@ -14,7 +14,7 @@ describe('parseCatalogCsv', () => {
   it('imports the template: products, PTA status, one-time charges and price lists', () => {
     const { products, errors } = parseCatalogCsv(CATALOG_CSV_TEMPLATE);
     expect(errors).toEqual([]);
-    expect(products).toHaveLength(2);
+    expect(products).toHaveLength(3);
     expect(products[0]).toMatchObject({
       name: 'Redmi 15C', category: 'mobile', cashPrice: 3_200_000, ptaStatus: 'approved',
       prices: [
@@ -26,8 +26,31 @@ describe('parseCatalogCsv', () => {
     });
     expect(products[1]).toMatchObject({
       name: 'Honda CD 70', category: 'motorcycle', ptaStatus: 'not_applicable',
-      oneTimeCharges: 350_000, oneTimeChargesLabel: 'Registration and number plate', prices: [],
+      oneTimeCharges: 350_000, oneTimeChargesLabel: 'Registration and number plate', prices: [], attributes: null,
     });
+    expect(products[2]).toMatchObject({
+      category: 'solar', cashPrice: 82_000_000,
+      attributes: {
+        system_size_kw: 5, system_type: 'hybrid', net_metering_included: true, battery_included: true,
+        roof_area_sqft: 350, ideal_load: '2 ACs, fridge, fans',
+      },
+      prices: [{ months: 12, installmentPrice: 91_720_000 }],
+    });
+  });
+
+  it('requires valid specs on solar rows', () => {
+    const { products, errors } = parseCatalogCsv([
+      'name,category,cash_price,system_size_kw,system_type,roof_area_sqft',
+      '3 kW,solar,540000,3,on_grid,',
+      'No size,solar,540000,,hybrid,',
+      'Bad type,solar,540000,5,grid_tie,',
+      'Bad roof,solar,540000,5,hybrid,12.5',
+    ].join('\n'));
+    expect(products.map((p) => p.attributes)).toEqual([{
+      system_size_kw: 3, system_type: 'on_grid', net_metering_included: false, battery_included: false,
+    }]);
+    expect(errors.map((e) => e.line)).toEqual([3, 4, 5]);
+    expect(errors[0].message).toMatch(/solar rows need system_size_kw/);
   });
 
   it('reports every invalid row by line and imports none of them', () => {
@@ -83,6 +106,21 @@ describe('buildAgentCatalog', () => {
     });
     expect(bike?.notes).toContain('Registration and number plate of Rs 3,500.00 are due at signing.');
     expect(records.find((r) => r.islamic)?.notes).toContain('Islamic plan: the sale price is fixed at signing.');
+  });
+
+  it('describes solar systems, their site notes and partner-bank referrals', () => {
+    const vendor = records.find((r) => r.product.startsWith('10 kW') && r.plan === DEMO_PLANS.solarVendor.name);
+    expect(vendor?.solar).toBe('10 kW, On-grid (net metering), net metering included');
+    expect(vendor?.tenures.map((t) => t.months)).toEqual([12, 24]);
+    expect(vendor?.notes).toEqual(expect.arrayContaining([
+      'On-grid systems switch off during load-shedding unless a battery or UPS is added.',
+      'Needs about 700 sq ft of shadow-free roof.',
+    ]));
+    const bank = records.find((r) => r.product.startsWith('10 kW') && r.financedBy === 'partner_bank');
+    expect(bank?.tenures.map((t) => t.months)).toEqual([36, 60]);
+    expect(bank?.notes).toEqual(expect.arrayContaining([
+      'Bank financing requires property ownership.', PARTNER_BANK_NOTICE,
+    ]));
   });
 
   it('never invents prices: price-list tenures without a listed price are left out', () => {

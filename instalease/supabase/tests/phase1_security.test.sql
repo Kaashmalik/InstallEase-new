@@ -165,6 +165,14 @@ BEGIN
     min_advance_basis_points, max_charge_basis_points, rounding_unit_paisa, guarantors_required, requires_pta_approved) VALUES
     ('b2000000-0000-4000-8000-0000000000a4', '5a000000-0000-4000-8000-00000000000a', 'PTA-only 0%',
       'mobile', 'zero_charge', '{3}', 2500, 5000, 100, 0, true);
+  -- Solar (20261202140000): a solar system and a partner-bank plan.
+  INSERT INTO public.products (product_id, shop_id, name, category, cash_price, attributes) VALUES
+    ('b1000000-0000-4000-8000-0000000000a4', '5a000000-0000-4000-8000-00000000000a', '5 kW hybrid', 'solar', 820000,
+      '{"system_size_kw": 5, "system_type": "hybrid", "net_metering_included": true, "battery_included": true}');
+  INSERT INTO public.financing_plans (plan_id, shop_id, name, category, pricing_method, rate_basis_points, allowed_months,
+    min_advance_basis_points, max_charge_basis_points, rounding_unit_paisa, guarantors_required, financed_by) VALUES
+    ('b2000000-0000-4000-8000-0000000000a5', '5a000000-0000-4000-8000-00000000000a', 'Solar partner bank',
+      'solar', 'reducing_balance_monthly', 130, '{60}', 2500, 10000, 100, 0, 'partner_bank');
 EXCEPTION WHEN undefined_table OR undefined_column THEN
   RAISE NOTICE 'financing catalogue not installed';
 END $$;
@@ -601,6 +609,36 @@ SELECT pg_temp.expect_rows('REQ changing required documents bumps the plan versi
     '{"Salary slip","Utility bill"}', 'b2000000-0000-4000-8000-0000000000a3'), 1);
 SELECT pg_temp.expect_value('REQ new plan version recorded',
   format('SELECT version::text FROM public.financing_plans WHERE plan_id = %L', 'b2000000-0000-4000-8000-0000000000a3'), '2');
+RESET ROLE;
+
+-- Solar: specs required; partner-bank plans never become shop contracts.
+SELECT pg_temp.act(:OA);
+SELECT pg_temp.expect_error('SOLAR products need system size and type',
+  format('INSERT INTO public.products (shop_id, name, category, cash_price) VALUES (%L, %L, %L, 500000)',
+    :SHOPA, 'Solar kit', 'solar'), '23514');
+SELECT pg_temp.expect_error('SOLAR system type must be on-grid, hybrid or off-grid',
+  format('INSERT INTO public.products (shop_id, name, category, cash_price, attributes) VALUES (%L, %L, %L, 500000, %L)',
+    :SHOPA, 'Solar kit', 'solar', '{"system_size_kw": 3, "system_type": "wind"}'), '23514');
+SELECT pg_temp.expect_rows('SOLAR owner adds a 10 kW on-grid system',
+  format('INSERT INTO public.products (shop_id, name, category, cash_price, attributes) VALUES (%L, %L, %L, 1350000, %L)',
+    :SHOPA, '10 kW on-grid', 'solar', '{"system_size_kw": 10, "system_type": "on_grid", "roof_area_sqft": 700}'), 1);
+SELECT pg_temp.expect_rows('SOLAR switching a plan to partner-bank financing bumps its version',
+  format('UPDATE public.financing_plans SET financed_by = %L WHERE plan_id = %L', 'partner_bank',
+    'b2000000-0000-4000-8000-0000000000a2'), 1);
+RESET ROLE;
+
+-- Even a privileged direct insert cannot book a contract on a partner-bank plan.
+SELECT pg_temp.expect_error('SOLAR partner-bank plans cannot become shop contracts',
+  format('INSERT INTO public.contracts (customer_id, shop_id, product_name, product_price, down_payment, financed_amount,
+            interest_rate, monthly_installment, total_months, total_amount, plan_id, product_id)
+          VALUES (%L, %L, %L, 820000, 205000, 615000, 0, 14825, 60, 1094500, %L, %L)',
+    :CUSTA2, :SHOPA, '5 kW hybrid', 'b2000000-0000-4000-8000-0000000000a5', 'b1000000-0000-4000-8000-0000000000a4'), '22023');
+
+SELECT pg_temp.act(:RA);
+SELECT pg_temp.expect_error('SOLAR application on a partner-bank plan is refused',
+  format('SELECT public.create_contract_application(pg_temp.app(%L))',
+    '{"plan_id": "b2000000-0000-4000-8000-0000000000a2", "guarantor_ids": [], "months": 3, "charge": 0,
+      "plan_version": 2, "regular_installment": 733300, "final_installment": 733400}'), '22023');
 RESET ROLE;
 
 SELECT pg_temp.act(:CU);

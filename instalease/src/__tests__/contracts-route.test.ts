@@ -5,6 +5,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { POST } from '@/app/api/contracts/route';
 import { POST as QUOTE } from '@/app/api/quotes/route';
 import { DEMO_PLANS, DEMO_PRICE_LIST, DEMO_PRODUCTS } from '@/lib/domain/demo-scenarios';
+import { PARTNER_BANK_NOTICE } from '@/lib/domain/financing-plans';
 
 declare const jest: typeof import('@jest/globals').jest;
 jest.mock('@/lib/supabase/server', () => ({ createServerClient: jest.fn() }));
@@ -167,6 +168,42 @@ describe('POST /api/contracts', () => {
         regular_installment: 2_250_500, final_installment: 2_250_745, post_dated_cheques: 6,
       }),
     });
+  });
+
+  const solarDeal = {
+    ...aliRedmi,
+    planId: DEMO_PLANS.solarVendor.plan_id,
+    productId: DEMO_PRODUCTS.solar5kw.product_id,
+    advance: { mode: 'amount', value: '273000' },
+    months: 12,
+    verification: { documentsCollected: DEMO_PLANS.solarVendor.documents_required, postDatedCheques: 0 },
+    site: { meterPhase: 'single', occupancy: 'owner' },
+  };
+
+  it('quotes a 5 kW solar system from the vendor price list with site notes in the snapshot', async () => {
+    expect((await post(POST, solarDeal)).status).toBe(201);
+    const sent = rpc.mock.calls[0][1].p_application as Row & { snapshot: Row };
+    expect(sent).toMatchObject({ cash_price: 82_000_000, down_payment: 27_300_000, charge: 9_720_000 });
+    expect(sent.snapshot.site).toEqual(solarDeal.site);
+    expect(sent.snapshot.siteNotes).toEqual(expect.arrayContaining([
+      expect.stringMatching(/three-phase connection: apply for a meter upgrade/),
+    ]));
+  });
+
+  it('requires the solar site and refuses partner-bank plans', async () => {
+    const noSite = await post(POST, { ...solarDeal, site: undefined });
+    expect(noSite.status).toBe(422);
+    expect((await noSite.json()).error).toMatch(/meter phase and property occupancy/);
+    const unknown = await post(POST, { ...solarDeal, site: { meterPhase: 'unknown', occupancy: 'owner' } });
+    expect(unknown.status).toBe(422);
+
+    const bank = await post(POST, {
+      ...solarDeal, planId: DEMO_PLANS.solarPartnerBank.plan_id, months: 36,
+      verification: { documentsCollected: DEMO_PLANS.solarPartnerBank.documents_required, postDatedCheques: 0 },
+    });
+    expect(bank.status).toBe(422);
+    expect((await bank.json()).error).toBe(PARTNER_BANK_NOTICE);
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it('maps database refusals without leaking internals', async () => {

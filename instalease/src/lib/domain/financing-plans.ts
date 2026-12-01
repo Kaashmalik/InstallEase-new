@@ -28,7 +28,11 @@ import {
 } from './installments';
 import { dbMoneyToPaisa } from './balances';
 
-export const PRODUCT_CATEGORIES = ['mobile', 'motorcycle', 'appliance', 'electronics', 'furniture', 'other'] as const;
+export const PRODUCT_CATEGORIES = ['mobile', 'motorcycle', 'solar', 'appliance', 'electronics', 'furniture', 'other'] as const;
+
+/** Who finances a plan: the shop itself, or a partner bank (quote/referral only). */
+export const FINANCIERS = ['shop', 'partner_bank'] as const;
+export type Financier = (typeof FINANCIERS)[number];
 export type ProductCategory = (typeof PRODUCT_CATEGORIES)[number];
 
 export interface FinancingPlan {
@@ -59,6 +63,11 @@ export interface FinancingPlan {
    * plan may not use interest-style reducing-balance pricing.
    */
   islamic_mode: boolean;
+  /**
+   * 'partner_bank': the bank decides and lends, so the shop can quote the plan
+   * but not create its own installment contract on it.
+   */
+  financed_by: Financier;
   version: number;
   is_active: boolean;
 }
@@ -77,6 +86,8 @@ export interface Product {
   /** One-time charges due at signing, never financed (e.g. bike registration, number plate). */
   one_time_charges: number | string;
   one_time_charges_label: string | null;
+  /** Category-specific specs, e.g. solar `SolarAttributes`; `{}` when none. */
+  attributes: Record<string, unknown>;
   is_active: boolean;
 }
 
@@ -188,6 +199,12 @@ export function minimumAdvanceFor(plan: FinancingPlan, cashPrice: Paisa): Paisa 
   return Math.min(cashPrice - 1, Math.ceil(minimum / unit) * unit);
 }
 
+/** Partner-bank plans are quotes/referrals; the shop does not book them as contracts. */
+export const canCreateApplication = (plan: FinancingPlan) => plan.financed_by === 'shop';
+
+export const PARTNER_BANK_NOTICE =
+  'Partner bank plan: this is an estimate. The bank approves and lends; refer the customer to the bank.';
+
 /** Deal values that come from the product itself. */
 export const productDealFields = (product: Product) => ({
   cashPrice: dbMoneyToPaisa(product.cash_price),
@@ -237,6 +254,7 @@ export function describePlan(plan: FinancingPlan): string {
     case 'percent_of_cash_price': return `${rate} of cash price`;
     case 'percent_of_balance': return `${rate} of remaining balance`;
     case 'flat_monthly_percent': return `${rate} flat per month on remaining balance`;
-    case 'reducing_balance_monthly': return `${rate} per month on reducing balance`;
+    case 'reducing_balance_monthly':
+      return `${rate} per month (${formatPercent((plan.rate_basis_points ?? 0) * 12)} a year, nominal) on reducing balance`;
   }
 }

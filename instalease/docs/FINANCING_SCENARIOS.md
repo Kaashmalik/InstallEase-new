@@ -15,6 +15,9 @@ Each case below names where it is enforced and which test proves it. "Browser" p
 | Bilal, Honda CD 70, flat 1.5%/month | Cash 165,000; advance 50,000 or 30% (49,500); 6–60 months | 12 months: 11,310 × 11 + 11,290; at signing 55,500 (advance + 2,000 file + 3,500 registration) | `financing-scenarios`, `contracts-route`, `contract-form` |
 | Electric scooter, bank-style 2%/month reducing | Cash 280,000; 15% advance; 12 months; 6 post-dated cheques | EMI 22,505 × 11 + 22,507.45; interest 32,062.45; checked against an independent float calculation and the database | `financing-scenarios`, `contracts-route`, DB `REQ …` |
 | Fridge, Islamic fixed price | Cash 120,000; 30,000 advance; 25% of cash | 150,000 sale price; 10,000 × 12 | `financing-scenarios` |
+| Solar 3 / 5 / 10 kW, shop price list | Cash 540,000 / 820,000 / 1,350,000; 30% minimum advance; 12–24 months from the price list | e.g. 5 kW: 917,200 on 12 months, 995,200 on 24; tenures without a listed price are refused (`PRICE_NOT_LISTED`) | `solar`, `contracts-route`, `contract-form` |
+| Solar via partner bank | 25% down; 1.3%/month reducing; 36 or 60 months | EMI shown as an estimate only; contract creation refused (form, route and DB trigger) | `solar`, `contracts-route`, DB `SOLAR …` |
+| Bill → system size | Bill Rs 45,000 at Rs 55/unit; 120 units per kW per month | ≈ 818 units → ≈ 6.8 kW → suggests the smallest listed system that covers it (10 kW) | `solar`, `contract-form` |
 
 ## Coverage matrix
 
@@ -50,6 +53,12 @@ Each case below names where it is enforced and which test proves it. "Browser" p
 | | Plan edited after quoting | Plan `version`; stale quotes refused | Covered |
 | | Tampered browser request | Server re-quote + DB re-verification; direct contract inserts revoked | Covered |
 | | Cross-shop access | RLS + checks in the function | Covered |
+| Solar | System specs (size, on-grid / hybrid / off-grid, battery, net metering, roof area, typical load) | `products.attributes`, validated in app and DB; settings form and CSV columns | Covered |
+| | Size from monthly bill or units | Sizing helper on the application form; assumptions shown, survey decides | Covered (assumptions are defaults, not per-shop settings yet) |
+| | Net metering needs three-phase; single-phase → meter upgrade | Site check on the application; note saved in the snapshot | Covered |
+| | On-grid without battery stops during load-shedding | Customer note | Covered |
+| | Rented house: landlord NOC; bank financing needs ownership | Occupancy recorded; NOC note for shop plans, blocker for bank plans | Covered |
+| | Bank financing (3–7 years) | `financed_by = partner_bank`: quote and referral only | Covered (no bank integration) |
 | Assistant | Grounding data for a chat/voice agent | "Export for assistant (JSON)": product, plan, tenures, requirements, edge-case notes | Covered (no agent built) |
 
 ## Known gaps (not implemented)
@@ -64,10 +73,11 @@ These need product, finance or legal decisions first (see the [decision register
 6. **PTA tax for non-PTA phones** — only the status is recorded; any tax is the customer's or shop's process.
 7. **Cheque register** — cheque numbers, banks and bounces.
 8. **Credit checks and affordability policy** — the form shows installment-to-income but makes no decision.
-9. **Urdu translations**, multi-branch shops, and the assistant itself.
+9. **Solar installation tracking** — survey, installation, net-metering application status and warranties are not tracked; sizing assumptions are not yet per-shop settings.
+10. **Urdu translations**, multi-branch shops, and the assistant itself.
 
 ## External data sources
 
 Public datasets (e.g. Kaggle mobile or EV price sets) and other retailers' catalogues (Qist Bazaar, Atomshop, InstallmentMart) were **not** scraped or copied. Their catalogues belong to those businesses, their terms may forbid automated extraction, and prices change constantly. A shop should load its own price sheet, or a dataset whose licence allows commercial use, through **Settings → Financing → Import CSV**. Demo data uses clearly labelled illustrative prices.
 
-Bank and BNPL rules (e.g. "2% per month reducing balance", "15% minimum down payment") are configurable plan parameters, not hard-coded claims about any bank's current terms.
+Bank, BNPL and solar financing rules (e.g. "2% per month reducing balance", "15% minimum down payment", "about 33% advance over 12–24 months") are configurable plan parameters, not hard-coded claims about any bank's current terms.

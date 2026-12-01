@@ -39,11 +39,22 @@ import {
   PRICING_METHOD_LABELS,
   productDealFields,
   PTA_LABELS,
+  canCreateApplication,
+  PARTNER_BANK_NOTICE,
   upfrontFee,
   type AdvanceInput,
 } from '@/lib/domain/financing-plans';
 import { dbMoneyToPaisa } from '@/lib/domain/balances';
 import { QUOTE_ERROR_MESSAGES, quoteErrorMessages } from '@/lib/domain/quote-messages';
+import {
+  describeSolar,
+  parseSolarAttributes,
+  solarSiteNotes,
+  type MeterPhase,
+  type Occupancy,
+  type SolarSite,
+} from '@/lib/domain/solar';
+import { SolarSizing } from '@/components/contracts/SolarSizing';
 import { financingTermsApproved } from '@/lib/feature-flags';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -84,6 +95,7 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
   const [firstDueDate, setFirstDueDate] = useState('');
   const [documentsCollected, setDocumentsCollected] = useState<string[]>([]);
   const [postDatedCheques, setPostDatedCheques] = useState('0');
+  const [site, setSite] = useState<SolarSite>({ meterPhase: 'unknown', occupancy: 'unknown' });
   const [submitError, setSubmitError] = useState<string | null>(null);
   // One key per application: a retried or double-clicked submit is not duplicated.
   const [applicationKey, setApplicationKey] = useState(() => crypto.randomUUID());
@@ -120,9 +132,18 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
   const toggleDocument = (doc: string, checked: boolean) =>
     setDocumentsCollected((current) => (checked ? [...current, doc] : current.filter((d) => d !== doc)));
 
+  // Solar: specs, site questions and eligibility.
+  const solarSpecs = product?.category === 'solar' ? parseSolarAttributes(product.attributes) : null;
+  const siteKnown = site.meterPhase !== 'unknown' && site.occupancy !== 'unknown';
+  const solarCheck = solarSpecs && plan
+    ? solarSiteNotes(solarSpecs, site, { bankFinanced: plan.financed_by === 'partner_bank' })
+    : null;
+  const partnerBank = !!plan && !canCreateApplication(plan);
+
   const verificationComplete = guarantorIds.length >= guarantorsRequired &&
-    missingDocuments.length === 0 && chequeCount >= chequesRequired;
-  const canSubmit = !!customerId && !!quote && !!plan && !!months &&
+    missingDocuments.length === 0 && chequeCount >= chequesRequired &&
+    (!solarSpecs || (siteKnown && solarCheck?.blockers.length === 0));
+  const canSubmit = !!customerId && !!quote && !!plan && !!months && !partnerBank &&
     verificationComplete && !createApplication.isPending;
 
   const handleSubmit = async (event: React.FormEvent) => {
@@ -140,6 +161,7 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
         months,
         firstDueDate,
         verification: { documentsCollected, postDatedCheques: chequeCount },
+        ...(solarSpecs ? { site } : {}),
       });
       setApplicationKey(crypto.randomUUID());
       onSuccess?.();
@@ -198,6 +220,10 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
       )}
 
       {/* 2. Product and plan */}
+      <SolarSizing
+        products={activeProducts}
+        onSelect={(id) => { setProductId(id); setPlanId(''); setMonths(null); setSubmitError(null); }}
+      />
       <div className="grid gap-4 md:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor="product_id">Product <span className="text-destructive">*</span></Label>
@@ -259,7 +285,59 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
           {plan.islamic_mode && (
             <p>Islamic plan: the sale price is fixed when the agreement is signed.</p>
           )}
+          {solarSpecs && (
+            <p>
+              System: {describeSolar(solarSpecs)}
+              {solarSpecs.ideal_load && ` · Suits: ${solarSpecs.ideal_load}`}
+            </p>
+          )}
         </div>
+      )}
+
+      {partnerBank && (
+        <p role="note" className="rounded-md border border-blue-300 bg-blue-50 p-3 text-sm text-blue-900">
+          {PARTNER_BANK_NOTICE}
+        </p>
+      )}
+
+      {solarSpecs && (
+        <fieldset className="space-y-2 rounded-md border p-3">
+          <legend className="px-1 text-sm font-medium">Solar site</legend>
+          <div className="grid gap-3 md:grid-cols-2">
+            <div className="space-y-1">
+              <Label htmlFor="meter_phase">Electricity meter</Label>
+              <select
+                id="meter_phase"
+                className="h-9 w-full rounded-md border bg-transparent px-3 text-sm"
+                value={site.meterPhase}
+                onChange={(event) => setSite({ ...site, meterPhase: event.target.value as MeterPhase })}
+              >
+                <option value="unknown">Not checked yet</option>
+                <option value="single">Single-phase</option>
+                <option value="three">Three-phase</option>
+              </select>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="occupancy">Property</Label>
+              <select
+                id="occupancy"
+                className="h-9 w-full rounded-md border bg-transparent px-3 text-sm"
+                value={site.occupancy}
+                onChange={(event) => setSite({ ...site, occupancy: event.target.value as Occupancy })}
+              >
+                <option value="unknown">Not checked yet</option>
+                <option value="owner">Owned by the customer</option>
+                <option value="tenant">Rented</option>
+              </select>
+            </div>
+          </div>
+          {solarCheck && (solarCheck.blockers.length > 0 || solarCheck.notes.length > 0) && (
+            <ul className="list-disc space-y-1 pl-5 text-sm">
+              {solarCheck.blockers.map((text) => <li key={text} className="text-destructive">{text}</li>)}
+              {solarCheck.notes.map((text) => <li key={text}>{text}</li>)}
+            </ul>
+          )}
+        </fieldset>
       )}
 
       {productIssues.length > 0 && (
@@ -462,7 +540,8 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
       {quote && !verificationComplete && (
         <p className="text-sm text-destructive">
           Complete verification to continue: {guarantorsRequired} guarantor(s), every listed document
-          {chequesRequired > 0 ? `, ${chequesRequired} post-dated cheque(s)` : ''}.
+          {chequesRequired > 0 ? `, ${chequesRequired} post-dated cheque(s)` : ''}
+          {solarSpecs ? ', and the solar site (meter and property)' : ''}.
         </p>
       )}
       {submitError && <p role="alert" className="text-sm text-destructive">{submitError}</p>}

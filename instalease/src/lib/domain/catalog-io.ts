@@ -7,6 +7,10 @@
  *   name, brand, category, cash_price, pta_status, one_time_charges,
  *   one_time_charges_label, price_3, price_6, price_9, price_12, ...
  *
+ * Solar rows also need `system_size_kw` and `system_type` (on_grid, hybrid,
+ * off_grid); optional `net_metering_included`, `battery_included` (yes/no),
+ * `roof_area_sqft` and `ideal_load`.
+ *
  * Any `price_<months>` column (1–60) becomes a price-list row. Only `name`,
  * `category` and `cash_price` are required. Every row is validated; invalid
  * rows are reported with their line number and never imported.
@@ -22,6 +26,7 @@ import { formatPkr, parsePkr, type Paisa } from './installments';
 import {
   describePlan,
   minimumAdvanceFor,
+  PARTNER_BANK_NOTICE,
   planOptions,
   planProductIssues,
   plansForCategory,
@@ -35,6 +40,7 @@ import {
   type ProductInstallmentPrice,
   type PtaStatus,
 } from './financing-plans';
+import { describeSolar, parseSolarAttributes, solarSiteNotes, type SolarAttributes } from './solar';
 
 // ---------------------------------------------------------------------------
 // CSV
@@ -72,6 +78,8 @@ export interface ImportedProduct {
   ptaStatus: PtaStatus;
   oneTimeCharges: Paisa;
   oneTimeChargesLabel: string | null;
+  /** Solar specs (solar rows only). */
+  attributes: SolarAttributes | null;
   /** months → installment price (paisa). */
   prices: { months: number; installmentPrice: Paisa }[];
 }
@@ -130,6 +138,20 @@ export function parseCatalogCsv(text: string): ImportResult {
     const oneTimeCharges = cell('one_time_charges') ? parsePkr(cell('one_time_charges')) : 0;
     if (oneTimeCharges === null) problems.push('one_time_charges must be an amount');
 
+    const yes = (text: string) => ['yes', 'y', 'true', '1'].includes(text.toLowerCase());
+    let attributes: SolarAttributes | null = null;
+    if (category === 'solar') {
+      attributes = parseSolarAttributes({
+        system_size_kw: cell('system_size_kw') === '' ? NaN : Number(cell('system_size_kw')),
+        system_type: cell('system_type').toLowerCase(),
+        net_metering_included: yes(cell('net_metering_included')),
+        battery_included: yes(cell('battery_included')),
+        roof_area_sqft: cell('roof_area_sqft'),
+        ideal_load: cell('ideal_load'),
+      });
+      if (!attributes) problems.push('solar rows need system_size_kw (> 0) and system_type (on_grid, hybrid, off_grid); roof_area_sqft must be a whole number');
+    }
+
     const prices: ImportedProduct['prices'] = [];
     for (const { position, months } of priceColumns) {
       const value = (cells[position] ?? '').trim();
@@ -154,6 +176,7 @@ export function parseCatalogCsv(text: string): ImportResult {
       ptaStatus,
       oneTimeCharges: oneTimeCharges as Paisa,
       oneTimeChargesLabel: cell('one_time_charges_label') || null,
+      attributes,
       prices,
     });
   });
@@ -161,9 +184,10 @@ export function parseCatalogCsv(text: string): ImportResult {
 }
 
 export const CATALOG_CSV_TEMPLATE = [
-  'name,brand,category,cash_price,pta_status,one_time_charges,one_time_charges_label,price_3,price_6,price_9,price_12',
-  'Redmi 15C,Xiaomi,mobile,32000,approved,0,,38000,45000,48000,52000',
-  'Honda CD 70,Honda,motorcycle,165000,not_applicable,3500,Registration and number plate,,,,',
+  'name,brand,category,cash_price,pta_status,one_time_charges,one_time_charges_label,system_size_kw,system_type,net_metering_included,battery_included,roof_area_sqft,ideal_load,price_3,price_6,price_9,price_12',
+  'Redmi 15C,Xiaomi,mobile,32000,approved,0,,,,,,,,38000,45000,48000,52000',
+  'Honda CD 70,Honda,motorcycle,165000,not_applicable,3500,Registration and number plate,,,,,,,,,,',
+  '"5 kW hybrid solar",,solar,820000,not_applicable,0,,5,hybrid,yes,yes,350,"2 ACs, fridge, fans",,,,917200',
 ].join('\n');
 
 // ---------------------------------------------------------------------------
@@ -186,7 +210,11 @@ export interface AgentCatalogRecord {
   cashPrice: string;
   ptaStatus: PtaStatus;
   oneTimeCharges: string | null;
+  /** Solar only: system description. */
+  solar: string | null;
   plan: string;
+  /** 'shop' contracts, or 'partner_bank' (quote and referral only). */
+  financedBy: FinancingPlan['financed_by'];
   pricing: string;
   islamic: boolean;
   minimumAdvance: string;
@@ -229,6 +257,12 @@ export function buildAgentCatalog(
         notes.push(`${product.one_time_charges_label || 'One-time charges'} of ${formatPkr(fields.oneTimeCharges)} are due at signing.`);
       }
       if (plan.islamic_mode) notes.push('Islamic plan: the sale price is fixed at signing.');
+      const specs = product.category === 'solar' ? parseSolarAttributes(product.attributes) : null;
+      if (specs) {
+        notes.push(...solarSiteNotes(specs, { meterPhase: 'unknown', occupancy: 'unknown' }).notes);
+        if (plan.financed_by === 'partner_bank') notes.push('Bank financing requires property ownership.');
+      }
+      if (plan.financed_by === 'partner_bank') notes.push(PARTNER_BANK_NOTICE);
       notes.push('Final terms are confirmed by the shop after verification; this is not an approval.');
 
       records.push({
@@ -238,7 +272,9 @@ export function buildAgentCatalog(
         cashPrice: formatPkr(fields.cashPrice),
         ptaStatus: product.pta_status,
         oneTimeCharges: fields.oneTimeCharges > 0 ? formatPkr(fields.oneTimeCharges) : null,
+        solar: specs ? describeSolar(specs) : null,
         plan: plan.name,
+        financedBy: plan.financed_by,
         pricing: describePlan(plan),
         islamic: plan.islamic_mode,
         minimumAdvance: formatPkr(advance),
