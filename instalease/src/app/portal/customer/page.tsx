@@ -12,10 +12,13 @@
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/store/auth-store';
-import { useCustomerBalance, useCustomerInstallments } from '@/hooks/use-installments';
-import { installmentOutstanding, isOpenInstallment, paisaToRupees } from '@/lib/domain/balances';
-import { useCustomerPayments } from '@/hooks/use-payments';
-import { useContracts } from '@/hooks/use-contracts';
+import { usePortalData } from '@/hooks/use-portal';
+import {
+  installmentOutstanding,
+  isOpenInstallment,
+  paisaToRupees,
+  summarizeBalances,
+} from '@/lib/domain/balances';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { LoadingState, ErrorBoundary } from '@/components/ErrorBoundary';
@@ -41,20 +44,24 @@ export default function CustomerPortalPage() {
   const router = useRouter();
   const { user, profile, loading, initialized } = useAuthStore();
 
-  // Get customer ID from profile (assuming customer_id is stored in users table or derived)
-  // For now, we'll use the user_id as customer identifier
-  const customerId = profile?.user_id || null;
-
-  // Fetch customer data
-  const { data: balance, isLoading: balanceLoading } = useCustomerBalance(customerId);
-  const { data: installments, isLoading: installmentsLoading } = useCustomerInstallments(customerId);
-  const { data: payments, isLoading: paymentsLoading } = useCustomerPayments(customerId);
-  const { data: contracts, isLoading: contractsLoading } = useContracts();
-
-  // Filter contracts for this customer
-  const customerContracts = contracts?.filter(
-    (c) => c.customer_id === customerId || c.customer_id === profile?.user_id
-  ) || [];
+  // Only records linked to this login by verified customer_accounts rows.
+  const isCustomer = profile?.role === 'customer';
+  const { data: portal, isLoading, error } = usePortalData(isCustomer ? user?.id ?? null : null);
+  const installments = portal?.installments ?? [];
+  const payments = portal?.payments ?? [];
+  const customerContracts = portal?.contracts ?? [];
+  const summary = summarizeBalances(installments);
+  const balance = {
+    total: paisaToRupees(summary.total),
+    overdue: paisaToRupees(summary.overdue),
+    pending: paisaToRupees(summary.current),
+  };
+  const openCountByContract = installments.reduce((counts, installment) => {
+    if (isOpenInstallment(installment.payment_status)) {
+      counts.set(installment.contract_id, (counts.get(installment.contract_id) ?? 0) + 1);
+    }
+    return counts;
+  }, new Map<string, number>());
 
   useEffect(() => {
     // Redirect if not authenticated or not a customer
@@ -70,8 +77,6 @@ export default function CustomerPortalPage() {
   if (!user || profile?.role !== 'customer') {
     return null;
   }
-
-  const isLoading = balanceLoading || installmentsLoading || paymentsLoading || contractsLoading;
 
   return (
     <ErrorBoundary>
@@ -93,6 +98,22 @@ export default function CustomerPortalPage() {
         <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
           {isLoading ? (
             <LoadingState message="Loading your account information..." />
+          ) : error ? (
+            <Card>
+              <CardContent className="py-8 text-center text-gray-600">
+                We couldn&apos;t load your account. Please try again later.
+              </CardContent>
+            </Card>
+          ) : portal?.customerIds.length === 0 ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>Account not linked yet</CardTitle>
+                <CardDescription>
+                  Your shop needs to verify this login before your contracts and payments appear.
+                  Please ask the shop to link your account using the email you signed up with.
+                </CardDescription>
+              </CardHeader>
+            </Card>
           ) : (
             <div className="space-y-6">
               {/* Balance Overview */}
@@ -104,7 +125,7 @@ export default function CustomerPortalPage() {
                   </CardHeader>
                   <CardContent>
                     <div className="text-3xl font-bold text-gray-900">
-                      PKR {balance?.total.toLocaleString('en-PK', { minimumFractionDigits: 2 }) || '0.00'}
+                      PKR {balance.total.toLocaleString('en-PK', { minimumFractionDigits: 2 })}
                     </div>
                   </CardContent>
                 </Card>
@@ -116,7 +137,7 @@ export default function CustomerPortalPage() {
                   </CardHeader>
                   <CardContent>
                     <div className="text-3xl font-bold text-red-600">
-                      PKR {balance?.overdue.toLocaleString('en-PK', { minimumFractionDigits: 2 }) || '0.00'}
+                      PKR {balance.overdue.toLocaleString('en-PK', { minimumFractionDigits: 2 })}
                     </div>
                   </CardContent>
                 </Card>
@@ -128,7 +149,7 @@ export default function CustomerPortalPage() {
                   </CardHeader>
                   <CardContent>
                     <div className="text-3xl font-bold text-blue-600">
-                      PKR {balance?.pending.toLocaleString('en-PK', { minimumFractionDigits: 2 }) || '0.00'}
+                      PKR {balance.pending.toLocaleString('en-PK', { minimumFractionDigits: 2 })}
                     </div>
                   </CardContent>
                 </Card>
@@ -141,7 +162,7 @@ export default function CustomerPortalPage() {
                   <CardDescription>Your payment schedule</CardDescription>
                 </CardHeader>
                 <CardContent>
-                  {installments && installments.length > 0 ? (
+                  {installments.some((i) => isOpenInstallment(i.payment_status)) ? (
                     <div className="space-y-4">
                       {installments
                         .filter((i) => isOpenInstallment(i.payment_status))
@@ -193,7 +214,7 @@ export default function CustomerPortalPage() {
                   <CardDescription>Your recent payments</CardDescription>
                 </CardHeader>
                 <CardContent>
-                  {payments && payments.length > 0 ? (
+                  {payments.length > 0 ? (
                     <div className="space-y-4">
                       {payments.slice(0, 10).map((payment) => (
                         <div
@@ -273,7 +294,7 @@ export default function CustomerPortalPage() {
                             <div>
                               <span className="text-gray-500">Remaining:</span>{' '}
                               <span className="font-medium">
-                                {contract.total_months} months
+                                {openCountByContract.get(contract.contract_id) ?? 0} of {contract.total_months} installments
                               </span>
                             </div>
                           </div>

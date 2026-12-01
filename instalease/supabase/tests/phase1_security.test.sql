@@ -88,6 +88,7 @@ END $$;
 \set XA  '''0000000a-0000-4000-8000-000000000005'''
 \set OB  '''0000000b-0000-4000-8000-000000000002'''
 \set CU  '''0000000c-0000-4000-8000-000000000001'''
+\set CU2 '''0000000c-0000-4000-8000-000000000002'''
 \set SHOPA '''5a000000-0000-4000-8000-00000000000a'''
 \set SHOPB '''5b000000-0000-4000-8000-00000000000b'''
 \set CUSTA2 '''c2000000-0000-4000-8000-0000000000a2'''
@@ -99,11 +100,11 @@ END $$;
 INSERT INTO auth.users (id, email) VALUES
   (:SA, 'sa@test.invalid'), (:OA, 'oa@test.invalid'), (:RA, 'ra@test.invalid'),
   (:CMA, 'cma@test.invalid'), (:XA, 'xa@test.invalid'), (:OB, 'ob@test.invalid'),
-  (:CU, 'cu@test.invalid');
+  (:CU, 'cu@test.invalid'), (:CU2, 'cu2@test.invalid');
 
 -- Profiles may already exist via the on_auth_user_created trigger.
 INSERT INTO public.users (user_id, username) VALUES
-  (:SA, 't_sa'), (:OA, 't_oa'), (:RA, 't_ra'), (:CMA, 't_cma'), (:XA, 't_xa'), (:OB, 't_ob'), (:CU, 't_cu')
+  (:SA, 't_sa'), (:OA, 't_oa'), (:RA, 't_ra'), (:CMA, 't_cma'), (:XA, 't_xa'), (:OB, 't_ob'), (:CU, 't_cu'), (:CU2, 't_cu2')
 ON CONFLICT (user_id) DO NOTHING;
 
 INSERT INTO public.shops (shop_id, shop_name) VALUES (:SHOPA, 'Test Shop A'), (:SHOPB, 'Test Shop B');
@@ -116,6 +117,8 @@ UPDATE public.users SET role = 'admin', shop_id = :SHOPA, is_active = false WHER
 UPDATE public.users SET role = 'shop_owner', shop_id = :SHOPB WHERE user_id = :OB;
 -- A customer account that (as in the legacy data model) carries a shop_id.
 UPDATE public.users SET role = 'customer', shop_id = :SHOPA WHERE user_id = :CU;
+-- A customer login with no verified link to any customer record.
+UPDATE public.users SET role = 'customer', shop_id = NULL WHERE user_id = :CU2;
 
 INSERT INTO public.customers (customer_id, shop_id, full_name, cnic_number, phone) VALUES
   (:CU, :SHOPA, 'Linked Customer', '3520100000001', '03000000001'),
@@ -248,6 +251,12 @@ SELECT pg_temp.expect_error('§10.2 payment cannot reference another shop''s con
     :CONB, :SHOPA, 'customer', 'cash'), '23514');
 RESET ROLE;
 
+-- PORTAL-01: credit staff verify the customer's login before portal access.
+SELECT pg_temp.act(:CMA);
+SELECT pg_temp.expect_value('PORTAL credit manager links a customer account',
+  format('SELECT (public.link_customer_account(%L, %L) IS NOT NULL)::text', :CU, 'CU@test.invalid'), 'true');
+RESET ROLE;
+
 -- Customer account with a shop_id must not get shop-wide access.
 SELECT pg_temp.act(:CU);
 SELECT pg_temp.expect_value('F05 customer sees only own customer record',
@@ -259,6 +268,47 @@ SELECT pg_temp.expect_value('F05 customer sees only own payments',
 SELECT pg_temp.expect_error('F05 customer cannot record payments',
   format('INSERT INTO public.payments (contract_id, shop_id, amount, paid_by_type, payment_method) VALUES (%L, %L, 1, %L, %L)',
     :CONACT, :SHOPA, 'customer', 'cash'));
+SELECT pg_temp.expect_value('PORTAL customer sees own active link',
+  'SELECT count(*) FROM public.customer_accounts', '1');
+SELECT pg_temp.expect_error('PORTAL customer cannot create links directly',
+  format('INSERT INTO public.customer_accounts (user_id, customer_id, shop_id, verified_by) VALUES (%L, %L, %L, %L)',
+    :CU, :CUSTA2, :SHOPA, :CU));
+SELECT pg_temp.expect_error('PORTAL customer cannot link self via RPC',
+  format('SELECT public.link_customer_account(%L, %L)', :CUSTA2, 'cu@test.invalid'));
+RESET ROLE;
+
+SELECT pg_temp.act(:CU2);
+SELECT pg_temp.expect_value('PORTAL unlinked customer sees no customer records',
+  'SELECT count(*) FROM public.customers', '0');
+SELECT pg_temp.expect_value('PORTAL unlinked customer sees no contracts',
+  'SELECT count(*) FROM public.contracts', '0');
+RESET ROLE;
+
+SELECT pg_temp.act(:RA);
+SELECT pg_temp.expect_error('PORTAL sales rep cannot link accounts',
+  format('SELECT public.link_customer_account(%L, %L)', :CUSTA2, 'cu2@test.invalid'));
+RESET ROLE;
+
+SELECT pg_temp.act(:OB);
+SELECT pg_temp.expect_error('PORTAL other-shop owner cannot link shop A customer',
+  format('SELECT public.link_customer_account(%L, %L)', :CUSTA2, 'cu2@test.invalid'));
+RESET ROLE;
+
+SELECT pg_temp.act(:OA);
+SELECT pg_temp.expect_error('PORTAL staff accounts cannot be linked as customers',
+  format('SELECT public.link_customer_account(%L, %L)', :CUSTA2, 'ra@test.invalid'), '22023');
+SELECT pg_temp.expect_error('PORTAL one active account per customer record',
+  format('SELECT public.link_customer_account(%L, %L)', :CU, 'cu2@test.invalid'), '23505');
+SELECT pg_temp.expect_value('PORTAL owner revokes the link',
+  format('SELECT %L FROM (SELECT public.revoke_customer_account(link_id) FROM public.customer_accounts WHERE customer_id = %L AND revoked_at IS NULL) s',
+    'ok', :CU), 'ok');
+RESET ROLE;
+
+SELECT pg_temp.act(:CU);
+SELECT pg_temp.expect_value('PORTAL revoked customer loses contract access',
+  'SELECT count(*) FROM public.contracts', '0');
+SELECT pg_temp.expect_value('PORTAL revoked customer loses payment access',
+  'SELECT count(*) FROM public.payments', '0');
 RESET ROLE;
 
 -- ACC-08: deactivated staff lose access even with a valid session.

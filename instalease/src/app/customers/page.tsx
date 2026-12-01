@@ -11,6 +11,8 @@
 import { useState } from 'react';
 import { useCustomers, useDeleteCustomer } from '@/hooks/use-customers';
 import { CustomerForm } from '@/components/customers/CustomerForm';
+import { PortalAccessDialog } from '@/components/customers/PortalAccessDialog';
+import { useAuthStore } from '@/store/auth-store';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -29,7 +31,10 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import { Plus, Edit, Trash2, Loader2 } from 'lucide-react';
+import { Plus, Edit, Trash2, Loader2, UserCheck } from 'lucide-react';
+
+/** Roles the database allows to link or revoke portal logins. */
+const PORTAL_MANAGER_ROLES = new Set(['admin', 'shop_owner', 'credit_manager']);
 
 /**
  * Customers management page component
@@ -39,6 +44,10 @@ import { Plus, Edit, Trash2, Loader2 } from 'lucide-react';
 export default function CustomersPage() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState<string | null>(null);
+  const [portalCustomer, setPortalCustomer] =
+    useState<{ customer_id: string; full_name: string } | null>(null);
+  const role = useAuthStore((state) => state.profile?.role);
+  const canManagePortal = !!role && PORTAL_MANAGER_ROLES.has(role);
 
   const { data: customers, isLoading, error } = useCustomers();
   const deleteCustomer = useDeleteCustomer();
@@ -161,6 +170,16 @@ export default function CustomersPage() {
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-2">
+                          {canManagePortal && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              aria-label={`Portal access for ${customer.full_name}`}
+                              onClick={() => setPortalCustomer(customer)}
+                            >
+                              <UserCheck className="h-4 w-4" />
+                            </Button>
+                          )}
                           <Button
                             variant="ghost"
                             size="sm"
@@ -191,6 +210,13 @@ export default function CustomersPage() {
           )}
         </CardContent>
       </Card>
+
+      {canManagePortal && (
+        <PortalAccessDialog
+          customer={portalCustomer}
+          onOpenChange={(open) => { if (!open) setPortalCustomer(null); }}
+        />
+      )}
     </div>
   );
 }

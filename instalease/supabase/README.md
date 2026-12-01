@@ -49,3 +49,9 @@ Verified locally (PGlite, 1 December 2026): with both migrations the suite passe
 Moves provider keys into `notification_credentials`, which has no privileges for `anon`/`authenticated` (read/write only by `service_role`). Shop admins/owners set or clear a key with `set_notification_credential(shop_id, channel, secret)`; blank/NULL clears it. Existing keys are copied, the legacy `*_api_key` columns are cleared, and a `CHECK` keeps them empty (drop the columns in a later migration once staging is verified). A server-side sender must read keys with the service role; nothing sends messages yet.
 
 Verified locally: suite 56/56 after migrations; a separate PGlite run confirmed a pre-existing key is copied and the legacy columns are cleared.
+
+## `20261201140000_customer_account_links.sql` (PORTAL-01 / F13)
+
+Adds `customer_accounts`: a customer login sees a customer record (and its contracts, installments and payments) only through an active link. Shop `admin`, `shop_owner` and `credit_manager` create links with `link_customer_account(customer_id, email)` (the email must belong to an active `customer` login) and remove them with `revoke_customer_account(link_id)`; API roles cannot write the table directly. Each customer record has at most one active login. Existing `customer_id = user_id` matches are backfilled as `legacy_id_match` so current portal users keep access; staff should review and revoke any that are not genuine.
+
+Verified locally: suite 69/69 after migrations (13 new portal checks); a separate PGlite run confirmed the legacy backfill.

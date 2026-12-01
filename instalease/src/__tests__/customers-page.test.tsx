@@ -30,6 +30,10 @@ jest.mock('@/components/customers/CustomerForm', () => ({
   ),
 }));
 
+jest.mock('@/components/customers/PortalAccessDialog', () => ({
+  PortalAccessDialog: () => null,
+}));
+
 const mockDeleteCustomer = jest.fn<(id: string) => Promise<void>>().mockResolvedValue(undefined);
 
 beforeEach(() => {
