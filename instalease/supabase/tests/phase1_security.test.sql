@@ -137,6 +137,41 @@ INSERT INTO public.payments (contract_id, shop_id, amount, paid_by_type, payment
 
 INSERT INTO public.shop_applications (user_id, shop_name, status) VALUES (:CU, 'Pending Shop', 'pending');
 
+-- Financing catalogue (FIN-02). Guarded so the legacy baseline run continues.
+DO $$
+BEGIN
+  INSERT INTO public.products (product_id, shop_id, name, category, cash_price) VALUES
+    ('b1000000-0000-4000-8000-0000000000a1', '5a000000-0000-4000-8000-00000000000a', 'Redmi 15C', 'mobile', 32000);
+  INSERT INTO public.product_installment_prices (product_id, shop_id, months, installment_price) VALUES
+    ('b1000000-0000-4000-8000-0000000000a1', '5a000000-0000-4000-8000-00000000000a', 6, 45000),
+    ('b1000000-0000-4000-8000-0000000000a1', '5a000000-0000-4000-8000-00000000000a', 12, 60000);
+  INSERT INTO public.financing_plans (plan_id, shop_id, name, category, pricing_method, allowed_months,
+    min_advance_basis_points, max_charge_basis_points, rounding_unit_paisa, guarantors_required) VALUES
+    ('b2000000-0000-4000-8000-0000000000a1', '5a000000-0000-4000-8000-00000000000a', 'Mobile price list',
+      'mobile', 'installment_price', '{3,6,9,12}', 2500, 10000, 100, 1),
+    ('b2000000-0000-4000-8000-0000000000a2', '5a000000-0000-4000-8000-00000000000a', 'Mobile 0%',
+      'mobile', 'zero_charge', '{3}', 3000, 5000, 100, 0);
+EXCEPTION WHEN undefined_table THEN
+  RAISE NOTICE 'financing catalogue not installed';
+END $$;
+INSERT INTO public.guarantors (guarantor_id, customer_id, shop_id, full_name, cnic_number, phone) VALUES
+  ('b3000000-0000-4000-8000-0000000000a1', :CUSTA2, :SHOPA, 'Guarantor A2', '3520100000011', '03000000011'),
+  ('b3000000-0000-4000-8000-0000000000a2', :CU, :SHOPA, 'Guarantor CU', '3520100000012', '03000000012');
+
+-- Ali's Redmi deal as the server would quote it (paisa); tests override fields.
+CREATE FUNCTION pg_temp.app(p_overrides jsonb) RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT jsonb_build_object(
+    'application_key', gen_random_uuid(),
+    'customer_id', 'c2000000-0000-4000-8000-0000000000a2',
+    'guarantor_ids', jsonb_build_array('b3000000-0000-4000-8000-0000000000a1'),
+    'product_id', 'b1000000-0000-4000-8000-0000000000a1',
+    'plan_id', 'b2000000-0000-4000-8000-0000000000a1',
+    'plan_version', 1, 'cash_price', 3200000, 'down_payment', 1000000, 'months', 6,
+    'first_due_date', '2099-01-10', 'charge', 1300000, 'upfront_fee', 0,
+    'regular_installment', 583300, 'final_installment', 583500,
+    'calculation_version', 'installments-v2', 'snapshot', '{}'::jsonb) || p_overrides
+$f$;
+
 -- ---------------------------------------------------------------------------
 -- F02: privilege columns
 -- ---------------------------------------------------------------------------
@@ -226,9 +261,12 @@ SELECT pg_temp.expect_rows('F05 sales rep cannot edit an active contract',
 SELECT pg_temp.expect_error('F05 new contracts must start pending',
   format('INSERT INTO public.contracts (customer_id, shop_id, product_name, product_price, down_payment, financed_amount, interest_rate, monthly_installment, total_months, total_amount, contract_status) VALUES (%L, %L, %L, 1000, 0, 1000, 0, 100, 10, 1000, %L)',
     :CUSTA2, :SHOPA, 'Laptop', 'active'));
-SELECT pg_temp.expect_rows('F05 sales rep can create a pending contract',
-  format('INSERT INTO public.contracts (customer_id, shop_id, product_name, product_price, down_payment, financed_amount, interest_rate, monthly_installment, total_months, total_amount) VALUES (%L, %L, %L, 1000, 0, 1000, 0, 100, 10, 1000)',
-    :CUSTA2, :SHOPA, 'Laptop'), 1);
+SELECT pg_temp.expect_value('F05 sales rep can create a pending application',
+  format('SELECT (public.create_contract_application(pg_temp.app(%L)) IS NOT NULL)::text',
+    '{"application_key": "d0000000-0000-4000-8000-000000000002", "plan_id": "b2000000-0000-4000-8000-0000000000a2",
+      "guarantor_ids": [], "months": 3, "charge": 0, "regular_installment": 733300, "final_installment": 733400}'), 'true');
+SELECT pg_temp.expect_value('F05 new applications start pending',
+  'SELECT contract_status FROM public.contracts WHERE application_key = ''d0000000-0000-4000-8000-000000000002''', 'pending');
 SELECT pg_temp.expect_rows('F05 sales rep cannot delete customers',
   'DELETE FROM public.customers', 0);
 RESET ROLE;
@@ -244,8 +282,8 @@ SELECT pg_temp.expect_rows('F05 shop owner cannot delete payments',
 SELECT pg_temp.expect_rows('F05 shop owner cannot delete an active contract',
   format('DELETE FROM public.contracts WHERE contract_id = %L', :CONACT), 0);
 SELECT pg_temp.expect_error('§10.2 contract cannot reference another shop''s customer',
-  format('INSERT INTO public.contracts (customer_id, shop_id, product_name, product_price, down_payment, financed_amount, interest_rate, monthly_installment, total_months, total_amount) VALUES (%L, %L, %L, 1000, 0, 1000, 0, 100, 10, 1000)',
-    :CUSTB, :SHOPA, 'Cross-shop'), '23514');
+  format('SELECT public.create_contract_application(pg_temp.app(%L))',
+    json_build_object('customer_id', :CUSTB, 'guarantor_ids', '[]'::json)), '23514');
 SELECT pg_temp.expect_error('§10.2 payment cannot reference another shop''s contract',
   format('INSERT INTO public.payments (contract_id, shop_id, amount, paid_by_type, payment_method) VALUES (%L, %L, 1, %L, %L)',
     :CONB, :SHOPA, 'customer', 'cash'), '23514');
@@ -439,6 +477,81 @@ RESET ROLE;
 SELECT pg_temp.act(:SA);
 SELECT pg_temp.expect_value('PRIV super admin reviews all payment slips',
   'SELECT count(*) FROM storage.objects WHERE bucket_id = ''payment-slips''', '2');
+RESET ROLE;
+
+-- ---------------------------------------------------------------------------
+-- FIN-02: catalogue privileges and authoritative applications.
+-- ---------------------------------------------------------------------------
+\set APPKEY '''d0000000-0000-4000-8000-000000000001'''
+
+SELECT pg_temp.act(:RA);
+SELECT pg_temp.expect_value('FIN sales rep creates Ali''s Redmi application',
+  format('SELECT (public.create_contract_application(pg_temp.app(%L)) IS NOT NULL)::text',
+    json_build_object('application_key', :APPKEY)), 'true');
+SELECT pg_temp.expect_value('FIN application stores the verified quote',
+  format('SELECT c.charge_amount::text || ''/'' || c.monthly_installment || ''/'' || c.final_installment || ''/'' || c.total_amount || ''/'' || c.plan_version
+          FROM public.contracts c WHERE c.application_key = %L', :APPKEY), '13000.00/5833.00/5835.00/45000.00/1');
+SELECT pg_temp.expect_value('FIN retried submission returns the same contract',
+  format('SELECT (public.create_contract_application(pg_temp.app(%L)) = (SELECT contract_id FROM public.contracts WHERE application_key = %L))::text
+          || (SELECT count(*) FROM public.contracts WHERE application_key = %L)',
+    json_build_object('application_key', :APPKEY), :APPKEY, :APPKEY), 'true1');
+SELECT pg_temp.expect_value('FIN guarantor recorded on the application',
+  format('SELECT count(*) FROM public.contract_guarantors cg JOIN public.contracts c USING (contract_id) WHERE c.application_key = %L', :APPKEY), '1');
+SELECT pg_temp.expect_error('FIN tampered charge is rejected',
+  format('SELECT public.create_contract_application(pg_temp.app(%L))', '{"charge": 1000000}'), '22023');
+SELECT pg_temp.expect_error('FIN tampered schedule is rejected',
+  format('SELECT public.create_contract_application(pg_temp.app(%L))', '{"regular_installment": 583333, "final_installment": 583335}'), '22023');
+SELECT pg_temp.expect_error('FIN tenure not offered is rejected',
+  format('SELECT public.create_contract_application(pg_temp.app(%L))', '{"months": 5}'), '22023');
+SELECT pg_temp.expect_error('FIN advance below plan minimum is rejected',
+  format('SELECT public.create_contract_application(pg_temp.app(%L))',
+    '{"down_payment": 700000, "regular_installment": 600000, "final_installment": 600000}'), '22023');
+SELECT pg_temp.expect_error('FIN charge above plan cap is rejected',
+  format('SELECT public.create_contract_application(pg_temp.app(%L))',
+    '{"months": 12, "charge": 2800000, "regular_installment": 416700, "final_installment": 416300}'), '22023');
+SELECT pg_temp.expect_error('FIN stale plan version is rejected',
+  format('SELECT public.create_contract_application(pg_temp.app(%L))', '{"plan_version": 0}'), '22023');
+SELECT pg_temp.expect_error('FIN required guarantor is enforced',
+  format('SELECT public.create_contract_application(pg_temp.app(%L))', '{"guarantor_ids": []}'), '22023');
+SELECT pg_temp.expect_error('FIN another customer''s guarantor is rejected',
+  format('SELECT public.create_contract_application(pg_temp.app(%L))',
+    '{"guarantor_ids": ["b3000000-0000-4000-8000-0000000000a2"]}'), '22023');
+SELECT pg_temp.expect_error('FIN past first due date is rejected',
+  format('SELECT public.create_contract_application(pg_temp.app(%L))', '{"first_due_date": "2020-01-01"}'), '22023');
+SELECT pg_temp.expect_error('FIN contracts cannot be inserted directly',
+  format('INSERT INTO public.contracts (customer_id, shop_id, product_name, product_price, down_payment, financed_amount, interest_rate, monthly_installment, total_months, total_amount) VALUES (%L, %L, %L, 1000, 0, 1000, 0, 100, 10, 1000)',
+    :CUSTA2, :SHOPA, 'Direct'));
+SELECT pg_temp.expect_error('FIN sales rep cannot create financing plans',
+  format('INSERT INTO public.financing_plans (shop_id, name, pricing_method, allowed_months) VALUES (%L, %L, %L, %L)',
+    :SHOPA, 'Rogue', 'zero_charge', '{60}'));
+SELECT pg_temp.expect_rows('FIN sales rep cannot change product prices',
+  format('UPDATE public.products SET cash_price = 1 WHERE shop_id = %L', :SHOPA), 0);
+RESET ROLE;
+
+SELECT pg_temp.act(:OB);
+SELECT pg_temp.expect_error('FIN other shop cannot use shop A plans',
+  format('SELECT public.create_contract_application(pg_temp.app(%L))', '{}'));
+SELECT pg_temp.expect_value('FIN other shop cannot see shop A plans',
+  'SELECT count(*) FROM public.financing_plans', '0');
+RESET ROLE;
+
+SELECT pg_temp.act(:OA);
+SELECT pg_temp.expect_rows('FIN owner adds a product',
+  format('INSERT INTO public.products (shop_id, name, category, cash_price) VALUES (%L, %L, %L, 165000)',
+    :SHOPA, 'Honda CD 70', 'motorcycle'), 1);
+SELECT pg_temp.expect_error('FIN products cannot be deleted (deactivate instead)',
+  format('DELETE FROM public.products WHERE shop_id = %L', :SHOPA));
+SELECT pg_temp.expect_rows('FIN owner changes a plan''s pricing',
+  format('UPDATE public.financing_plans SET max_charge_basis_points = 9000 WHERE plan_id = %L',
+    'b2000000-0000-4000-8000-0000000000a1'), 1);
+SELECT pg_temp.expect_value('FIN pricing change bumps the plan version',
+  format('SELECT version::text FROM public.financing_plans WHERE plan_id = %L',
+    'b2000000-0000-4000-8000-0000000000a1'), '2');
+RESET ROLE;
+
+SELECT pg_temp.act(:CU);
+SELECT pg_temp.expect_value('FIN customers cannot read shop pricing',
+  'SELECT count(*) FROM public.financing_plans', '0');
 RESET ROLE;
 
 -- ---------------------------------------------------------------------------

@@ -1,0 +1,501 @@
+'use client';
+
+/**
+ * Shop financing settings: product catalogue (cash prices), installment price
+ * lists, and financing plans (pricing method, tenures, advance, fees, caps,
+ * guarantors, documents). Owners and admins edit; other staff can view.
+ * The database enforces the same permissions (RLS).
+ */
+
+import { useState } from 'react';
+import { useAuthStore } from '@/store/auth-store';
+import { useFinancingPlans, usePriceList, useProducts, useSaveCatalogue } from '@/hooks/use-financing';
+import {
+  describePlan,
+  PRICING_METHOD_LABELS,
+  PRODUCT_CATEGORIES,
+  type FinancingPlan,
+  type ProductCategory,
+} from '@/lib/domain/financing-plans';
+import {
+  FINANCING_METHODS,
+  formatPercent,
+  formatPkr,
+  parsePercent,
+  parsePkr,
+  RATE_METHODS,
+  ROUNDING_UNITS,
+  type FinancingMethod,
+} from '@/lib/domain/installments';
+import { dbMoneyToPaisa } from '@/lib/domain/balances';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+
+const MANAGER_ROLES = new Set(['admin', 'shop_owner']);
+const COMMON_TENURES = [3, 6, 9, 12, 18, 24, 36, 48, 60];
+const selectClass = 'h-9 w-full rounded-md border bg-transparent px-3 text-sm';
+const rupees = (paisa: number) => paisa / 100;
+const roundingLabel = (unit: number) => (unit === 1 ? 'Exact (paisa)' : `Rs ${unit / 100}`);
+
+export default function FinancingSettingsPage() {
+  const role = useAuthStore((state) => state.profile?.role);
+  const canManage = !!role && MANAGER_ROLES.has(role);
+  const { data: products = [] } = useProducts();
+  const { data: plans = [] } = useFinancingPlans();
+  const { data: prices = [] } = usePriceList();
+  const save = useSaveCatalogue();
+  const [message, setMessage] = useState<string | null>(null);
+
+  const run = async (change: Parameters<typeof save.mutateAsync>[0], done: string) => {
+    setMessage(null);
+    try {
+      await save.mutateAsync(change);
+      setMessage(done);
+      return true;
+    } catch (error) {
+      console.error('Financing settings save failed', error);
+      setMessage('Could not save. Check the values and your permissions.');
+      return false;
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6 px-4 py-8">
+      <div>
+        <h1 className="text-2xl font-bold">Financing</h1>
+        <p className="text-muted-foreground">
+          Products, installment price lists and financing plans used when quoting customers.
+          {!canManage && ' Only shop owners and admins can change these.'}
+        </p>
+      </div>
+      {message && <p role="status" className="text-sm">{message}</p>}
+
+      <ProductsCard products={products} canManage={canManage} onSave={run} />
+      <PriceListCard products={products} prices={prices} canManage={canManage} onSave={run} />
+      <PlansCard plans={plans} canManage={canManage} onSave={run} />
+    </div>
+  );
+}
+
+type SaveFn = (change: Parameters<ReturnType<typeof useSaveCatalogue>['mutateAsync']>[0], done: string) => Promise<boolean>;
+
+// ---------------------------------------------------------------------------
+// Products
+// ---------------------------------------------------------------------------
+
+function ProductsCard({ products, canManage, onSave }: {
+  products: ReturnType<typeof useProducts>['data'] & object;
+  canManage: boolean;
+  onSave: SaveFn;
+}) {
+  const [name, setName] = useState('');
+  const [brand, setBrand] = useState('');
+  const [category, setCategory] = useState<ProductCategory>('mobile');
+  const [price, setPrice] = useState('');
+  const cashPrice = parsePkr(price);
+
+  const add = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!cashPrice || name.trim().length < 2) return;
+    const ok = await onSave({
+      table: 'products',
+      row: { name: name.trim(), brand: brand.trim() || null, category, cash_price: rupees(cashPrice), is_active: true },
+    }, 'Product added.');
+    if (ok) { setName(''); setBrand(''); setPrice(''); }
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Products</CardTitle>
+        <CardDescription>Models you sell and their cash prices.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead><tr className="text-left text-muted-foreground">
+              <th className="py-1 pr-3">Product</th><th className="py-1 pr-3">Category</th>
+              <th className="py-1 pr-3">Cash price</th><th className="py-1 pr-3">Status</th><th />
+            </tr></thead>
+            <tbody>
+              {products.map((product) => (
+                <tr key={product.product_id}>
+                  <td className="py-1 pr-3">{product.name}{product.brand ? ` (${product.brand})` : ''}</td>
+                  <td className="py-1 pr-3 capitalize">{product.category}</td>
+                  <td className="py-1 pr-3">{formatPkr(dbMoneyToPaisa(product.cash_price))}</td>
+                  <td className="py-1 pr-3">{product.is_active ? 'Active' : 'Inactive'}</td>
+                  <td className="py-1 text-right">
+                    {canManage && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => onSave(
+                          { table: 'products', row: { product_id: product.product_id, is_active: !product.is_active } },
+                          product.is_active ? 'Product deactivated.' : 'Product activated.',
+                        )}
+                      >
+                        {product.is_active ? 'Deactivate' : 'Activate'}
+                      </Button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+              {products.length === 0 && (
+                <tr><td colSpan={5} className="py-2 text-muted-foreground">No products yet.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {canManage && (
+          <form onSubmit={add} className="grid gap-3 md:grid-cols-5 md:items-end">
+            <Field label="Model" id="product-name">
+              <Input id="product-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Redmi 15C" required />
+            </Field>
+            <Field label="Brand" id="product-brand">
+              <Input id="product-brand" value={brand} onChange={(e) => setBrand(e.target.value)} placeholder="Xiaomi" />
+            </Field>
+            <Field label="Category" id="product-category">
+              <select id="product-category" className={selectClass} value={category}
+                onChange={(e) => setCategory(e.target.value as ProductCategory)}>
+                {PRODUCT_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </Field>
+            <Field label="Cash price (Rs)" id="product-price">
+              <Input id="product-price" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)}
+                placeholder="32000" aria-invalid={price !== '' && !cashPrice} required />
+            </Field>
+            <Button type="submit" disabled={!cashPrice || name.trim().length < 2}>Add product</Button>
+          </form>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Price lists
+// ---------------------------------------------------------------------------
+
+function PriceListCard({ products, prices, canManage, onSave }: {
+  products: ReturnType<typeof useProducts>['data'] & object;
+  prices: ReturnType<typeof usePriceList>['data'] & object;
+  canManage: boolean;
+  onSave: SaveFn;
+}) {
+  const [productId, setProductId] = useState('');
+  const [months, setMonths] = useState('6');
+  const [price, setPrice] = useState('');
+  const product = products.find((p) => p.product_id === productId);
+  const rows = prices.filter((row) => row.product_id === productId).sort((a, b) => a.months - b.months);
+  const installmentPrice = parsePkr(price);
+  const cash = product ? dbMoneyToPaisa(product.cash_price) : 0;
+  const valid = !!product && !!installmentPrice && installmentPrice >= cash;
+
+  const add = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!valid || !installmentPrice) return;
+    const ok = await onSave({
+      table: 'product_installment_prices',
+      row: { product_id: productId, months: Number(months), installment_price: rupees(installmentPrice) },
+    }, 'Price saved.');
+    if (ok) setPrice('');
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Installment price lists</CardTitle>
+        <CardDescription>
+          Total price on installments per tenure (advance included), used by &quot;price list&quot; plans.
+          Example: cash 32,000 → 45,000 over 6 months.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <Field label="Product" id="price-product">
+          <select id="price-product" className={selectClass} value={productId} onChange={(e) => setProductId(e.target.value)}>
+            <option value="">Select a product</option>
+            {products.map((p) => <option key={p.product_id} value={p.product_id}>{p.name}</option>)}
+          </select>
+        </Field>
+
+        {product && (
+          <table className="w-full text-sm">
+            <thead><tr className="text-left text-muted-foreground">
+              <th className="py-1 pr-3">Tenure</th><th className="py-1 pr-3">Installment price</th>
+              <th className="py-1 pr-3">Markup over cash</th><th />
+            </tr></thead>
+            <tbody>
+              {rows.map((row) => {
+                const listed = dbMoneyToPaisa(row.installment_price);
+                return (
+                  <tr key={row.months}>
+                    <td className="py-1 pr-3">{row.months} months</td>
+                    <td className="py-1 pr-3">{formatPkr(listed)}</td>
+                    <td className="py-1 pr-3">{formatPkr(listed - cash)}</td>
+                    <td className="py-1 text-right">
+                      {canManage && (
+                        <Button variant="ghost" size="sm" onClick={() => onSave(
+                          { table: 'product_installment_prices', row, remove: true }, 'Price removed.')}>
+                          Remove
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+              {rows.length === 0 && (
+                <tr><td colSpan={4} className="py-2 text-muted-foreground">No prices listed for this product.</td></tr>
+              )}
+            </tbody>
+          </table>
+        )}
+
+        {canManage && product && (
+          <form onSubmit={add} className="grid gap-3 md:grid-cols-3 md:items-end">
+            <Field label="Tenure" id="price-months">
+              <select id="price-months" className={selectClass} value={months} onChange={(e) => setMonths(e.target.value)}>
+                {COMMON_TENURES.map((m) => <option key={m} value={m}>{m} months</option>)}
+              </select>
+            </Field>
+            <Field label="Installment price (Rs)" id="price-value">
+              <Input id="price-value" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)}
+                placeholder="45000" aria-invalid={price !== '' && !valid} />
+            </Field>
+            <Button type="submit" disabled={!valid}>Save price</Button>
+          </form>
+        )}
+        {product && price !== '' && installmentPrice !== null && installmentPrice < cash && (
+          <p className="text-sm text-destructive">The installment price cannot be below the cash price.</p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Plans
+// ---------------------------------------------------------------------------
+
+interface PlanDraft {
+  name: string;
+  category: '' | ProductCategory;
+  method: FinancingMethod;
+  rate: string;
+  fixedCharge: string;
+  tenures: number[];
+  minAdvancePercent: string;
+  minAdvanceAmount: string;
+  feeAmount: string;
+  feePercent: string;
+  maxChargePercent: string;
+  rounding: number;
+  guarantors: number;
+  documents: string;
+}
+
+const EMPTY_PLAN: PlanDraft = {
+  name: '', category: '', method: 'installment_price', rate: '', fixedCharge: '', tenures: [3, 6, 9, 12],
+  minAdvancePercent: '25', minAdvanceAmount: '0', feeAmount: '0', feePercent: '0', maxChargePercent: '50',
+  rounding: 100, guarantors: 1, documents: 'Customer CNIC copy, Guarantor CNIC copy',
+};
+
+/** Validate a plan draft into a database row; returns an error message instead when invalid. */
+export function planDraftToRow(draft: PlanDraft): Partial<FinancingPlan> | string {
+  if (draft.name.trim().length < 2) return 'Enter a plan name.';
+  if (draft.tenures.length === 0) return 'Choose at least one tenure.';
+  const isRate = RATE_METHODS.includes(draft.method);
+  const rate = isRate ? parsePercent(draft.rate) : null;
+  if (isRate && !rate) return 'Enter the markup rate (%).';
+  const fixed = draft.method === 'fixed_markup' ? parsePkr(draft.fixedCharge) : null;
+  if (draft.method === 'fixed_markup' && !fixed) return 'Enter the fixed markup amount.';
+  const minAdvanceBp = parsePercent(draft.minAdvancePercent);
+  const minAdvance = parsePkr(draft.minAdvanceAmount);
+  const fee = parsePkr(draft.feeAmount);
+  const feeBp = parsePercent(draft.feePercent);
+  const maxCharge = parsePercent(draft.maxChargePercent);
+  if (minAdvanceBp === null || minAdvanceBp > 10_000) return 'Minimum advance % must be between 0 and 100.';
+  if (minAdvance === null || fee === null) return 'Enter valid amounts.';
+  if (feeBp === null || feeBp > 2_000) return 'Fee % must be between 0 and 20.';
+  if (maxCharge === null || maxCharge > 20_000) return 'Markup cap must be between 0 and 200%.';
+  return {
+    name: draft.name.trim(),
+    category: draft.category || null,
+    pricing_method: draft.method,
+    rate_basis_points: rate,
+    fixed_charge: fixed === null ? null : rupees(fixed),
+    allowed_months: [...draft.tenures].sort((a, b) => a - b),
+    min_advance_basis_points: minAdvanceBp,
+    min_advance_amount: rupees(minAdvance),
+    upfront_fee_amount: rupees(fee),
+    upfront_fee_basis_points: feeBp,
+    max_charge_basis_points: maxCharge,
+    rounding_unit_paisa: draft.rounding,
+    guarantors_required: draft.guarantors,
+    documents_required: draft.documents.split(',').map((d) => d.trim()).filter(Boolean),
+    is_active: true,
+  };
+}
+
+function PlansCard({ plans, canManage, onSave }: {
+  plans: FinancingPlan[];
+  canManage: boolean;
+  onSave: SaveFn;
+}) {
+  const [draft, setDraft] = useState<PlanDraft>(EMPTY_PLAN);
+  const [error, setError] = useState<string | null>(null);
+  const update = <K extends keyof PlanDraft>(key: K, value: PlanDraft[K]) => setDraft({ ...draft, [key]: value });
+
+  const add = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const row = planDraftToRow(draft);
+    if (typeof row === 'string') { setError(row); return; }
+    setError(null);
+    if (await onSave({ table: 'financing_plans', row }, 'Plan added.')) setDraft(EMPTY_PLAN);
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Financing plans</CardTitle>
+        <CardDescription>
+          How you price installments. Changing a plan&apos;s pricing creates a new version; existing
+          applications keep the terms they were quoted.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-6">
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead><tr className="text-left text-muted-foreground">
+              <th className="py-1 pr-3">Plan</th><th className="py-1 pr-3">Pricing</th>
+              <th className="py-1 pr-3">Tenures</th><th className="py-1 pr-3">Min advance</th>
+              <th className="py-1 pr-3">Markup cap</th><th className="py-1 pr-3">Guarantors</th><th />
+            </tr></thead>
+            <tbody>
+              {plans.map((plan) => (
+                <tr key={plan.plan_id} className={plan.is_active ? '' : 'text-muted-foreground'}>
+                  <td className="py-1 pr-3">{plan.name}<br /><span className="text-xs">{plan.category ?? 'all categories'} · v{plan.version}</span></td>
+                  <td className="py-1 pr-3">{describePlan(plan)}</td>
+                  <td className="py-1 pr-3">{plan.allowed_months.join(', ')} mo</td>
+                  <td className="py-1 pr-3">{formatPercent(plan.min_advance_basis_points)}</td>
+                  <td className="py-1 pr-3">{formatPercent(plan.max_charge_basis_points)}</td>
+                  <td className="py-1 pr-3">{plan.guarantors_required}</td>
+                  <td className="py-1 text-right">
+                    {canManage && (
+                      <Button variant="ghost" size="sm" onClick={() => onSave(
+                        { table: 'financing_plans', row: { plan_id: plan.plan_id, is_active: !plan.is_active } },
+                        plan.is_active ? 'Plan deactivated.' : 'Plan activated.')}>
+                        {plan.is_active ? 'Deactivate' : 'Activate'}
+                      </Button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+              {plans.length === 0 && (
+                <tr><td colSpan={7} className="py-2 text-muted-foreground">No plans yet.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {canManage && (
+          <form onSubmit={add} className="space-y-4 rounded-md border p-4">
+            <h3 className="font-medium">New plan</h3>
+            <div className="grid gap-3 md:grid-cols-3">
+              <Field label="Plan name" id="plan-name">
+                <Input id="plan-name" value={draft.name} onChange={(e) => update('name', e.target.value)}
+                  placeholder="Bike installments" />
+              </Field>
+              <Field label="Category" id="plan-category">
+                <select id="plan-category" className={selectClass} value={draft.category}
+                  onChange={(e) => update('category', e.target.value as PlanDraft['category'])}>
+                  <option value="">All categories</option>
+                  {PRODUCT_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </Field>
+              <Field label="Pricing method" id="plan-method">
+                <select id="plan-method" className={selectClass} value={draft.method}
+                  onChange={(e) => update('method', e.target.value as FinancingMethod)}>
+                  {FINANCING_METHODS.map((m) => <option key={m} value={m}>{PRICING_METHOD_LABELS[m]}</option>)}
+                </select>
+              </Field>
+              {RATE_METHODS.includes(draft.method) && (
+                <Field label={draft.method === 'flat_monthly_percent' ? 'Rate per month (%)' : 'Markup rate (%)'} id="plan-rate">
+                  <Input id="plan-rate" inputMode="decimal" value={draft.rate} onChange={(e) => update('rate', e.target.value)} placeholder="1.5" />
+                </Field>
+              )}
+              {draft.method === 'fixed_markup' && (
+                <Field label="Fixed markup (Rs)" id="plan-fixed">
+                  <Input id="plan-fixed" inputMode="decimal" value={draft.fixedCharge} onChange={(e) => update('fixedCharge', e.target.value)} />
+                </Field>
+              )}
+              <Field label="Minimum advance (% of cash)" id="plan-min-adv-pct">
+                <Input id="plan-min-adv-pct" inputMode="decimal" value={draft.minAdvancePercent}
+                  onChange={(e) => update('minAdvancePercent', e.target.value)} />
+              </Field>
+              <Field label="Minimum advance (Rs)" id="plan-min-adv">
+                <Input id="plan-min-adv" inputMode="decimal" value={draft.minAdvanceAmount}
+                  onChange={(e) => update('minAdvanceAmount', e.target.value)} />
+              </Field>
+              <Field label="File/processing fee (Rs)" id="plan-fee">
+                <Input id="plan-fee" inputMode="decimal" value={draft.feeAmount} onChange={(e) => update('feeAmount', e.target.value)} />
+              </Field>
+              <Field label="File/processing fee (% of cash)" id="plan-fee-pct">
+                <Input id="plan-fee-pct" inputMode="decimal" value={draft.feePercent} onChange={(e) => update('feePercent', e.target.value)} />
+              </Field>
+              <Field label="Markup cap (% of balance)" id="plan-cap">
+                <Input id="plan-cap" inputMode="decimal" value={draft.maxChargePercent}
+                  onChange={(e) => update('maxChargePercent', e.target.value)} />
+              </Field>
+              <Field label="Round installments to" id="plan-rounding">
+                <select id="plan-rounding" className={selectClass} value={draft.rounding}
+                  onChange={(e) => update('rounding', Number(e.target.value))}>
+                  {ROUNDING_UNITS.map((u) => <option key={u} value={u}>{roundingLabel(u)}</option>)}
+                </select>
+              </Field>
+              <Field label="Guarantors required" id="plan-guarantors">
+                <select id="plan-guarantors" className={selectClass} value={draft.guarantors}
+                  onChange={(e) => update('guarantors', Number(e.target.value))}>
+                  {[0, 1, 2, 3].map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </Field>
+              <Field label="Documents (comma separated)" id="plan-docs">
+                <Input id="plan-docs" value={draft.documents} onChange={(e) => update('documents', e.target.value)} />
+              </Field>
+            </div>
+            <fieldset>
+              <legend className="text-sm font-medium">Tenures offered (months)</legend>
+              <div className="mt-1 flex flex-wrap gap-3">
+                {COMMON_TENURES.map((m) => (
+                  <label key={m} className="flex items-center gap-1 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={draft.tenures.includes(m)}
+                      onChange={(e) => update('tenures', e.target.checked
+                        ? [...draft.tenures, m]
+                        : draft.tenures.filter((t) => t !== m))}
+                    />
+                    {m}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+            <Button type="submit">Add plan</Button>
+          </form>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function Field({ label, id, children }: { label: string; id: string; children: React.ReactNode }) {
+  return (
+    <div className="space-y-1">
+      <Label htmlFor={id}>{label}</Label>
+      {children}
+    </div>
+  );
+}

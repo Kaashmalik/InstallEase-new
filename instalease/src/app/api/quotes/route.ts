@@ -1,47 +1,79 @@
 /**
  * POST /api/quotes — authoritative installment quote (roadmap FIN-02).
  *
- * Recomputes the schedule on the server from raw inputs; browser previews are
- * never trusted. Stateless: it persists nothing. Contract activation must call
- * the same engine again inside its own transaction.
+ * Two request shapes:
+ * - Plan quote: `{ planId, productId, advance: { mode: 'amount' | 'percent', value }, firstDueDate, months? }`.
+ *   Uses the shop's plan limits and price list and returns `options` for every
+ *   tenure the plan offers, plus `quote` when `months` is given.
+ * - Raw quote: `{ cashPrice, downPayment, method, ..., installmentCount, frequency, firstDueDate }`
+ *   with default limits (calculator use).
+ *
+ * Recomputes on the server; browser previews are never trusted. Stateless:
+ * persists nothing. Applications are created by POST /api/contracts.
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { createQuote, parsePkr, type QuoteInput } from '@/lib/domain/installments';
+import { createQuote, parsePercent, parsePkr, type QuoteInput } from '@/lib/domain/installments';
+import { planOptions, priceListLookup, quotePlanDeal } from '@/lib/domain/financing-plans';
+import { dbMoneyToPaisa } from '@/lib/domain/balances';
+import { loadPlanContext, parseAdvance, planDealSchema, readJson, requireStaff } from '@/lib/server/financing';
 
-const STAFF_ROLES = ['shop_owner', 'admin', 'credit_manager', 'sales_rep'];
+const noStore = { 'Cache-Control': 'no-store' };
 
 export async function POST(request: NextRequest) {
   const supabase = await createServerClient();
-  const { data: { user }, error: authError } = await supabase.auth.getUser();
-  if (authError || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const staff = await requireStaff(supabase);
+  if (!staff.ok) return NextResponse.json({ error: staff.error }, { status: staff.status });
 
-  const { data: profile, error: profileError } = await supabase
-    .from('users')
-    .select('role, shop_id, is_active')
-    .eq('user_id', user.id)
-    .maybeSingle();
-  if (profileError) return NextResponse.json({ error: 'Unable to verify access' }, { status: 503 });
-  if (!profile?.is_active || !profile.shop_id || !STAFF_ROLES.includes(profile.role)) {
-    return NextResponse.json({ error: 'Access denied' }, { status: 403 });
-  }
-
-  let body: Record<string, unknown>;
-  try {
-    const parsed: unknown = await request.json();
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
-    body = parsed as Record<string, unknown>;
-  } catch {
+  const body = await readJson(request);
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
   }
+  const fields = body as Record<string, unknown>;
+  return 'planId' in fields ? planQuote(supabase, fields) : rawQuote(fields);
+}
 
+async function planQuote(supabase: Awaited<ReturnType<typeof createServerClient>>, body: Record<string, unknown>) {
+  const parsed = planDealSchema.safeParse(body);
+  const advance = parsed.success ? parseAdvance(parsed.data.advance) : null;
+  const months = body.months === undefined ? undefined : Number(body.months);
+  if (!parsed.success || !advance || (months !== undefined && !Number.isInteger(months))) {
+    return NextResponse.json({ error: 'Invalid plan quote request' }, { status: 400 });
+  }
+
+  const context = await loadPlanContext(supabase, parsed.data.planId, parsed.data.productId);
+  if (!context) return NextResponse.json({ error: 'Plan or product not available' }, { status: 404 });
+
+  const deal = {
+    cashPrice: dbMoneyToPaisa(context.product.cash_price),
+    advance,
+    firstDueDate: parsed.data.firstDueDate,
+  };
+  const priceFor = (m: number) => priceListLookup(context.prices, context.product.product_id, m);
+  const options = planOptions(context.plan, deal, priceFor);
+  const result = months === undefined
+    ? undefined
+    : quotePlanDeal(context.plan, { ...deal, months, installmentPrice: priceFor(months) });
+
+  if (result && !result.ok) return NextResponse.json({ errors: result.errors, options }, { status: 422, headers: noStore });
+  return NextResponse.json(
+    { planVersion: context.plan.version, quote: result?.ok ? result.quote : undefined, options },
+    { headers: noStore },
+  );
+}
+
+function rawQuote(body: Record<string, unknown>) {
   // Amounts arrive as PKR strings (e.g. "3333.34") and are converted exactly.
   const amount = (value: unknown) => (value === undefined || value === '' ? undefined : parsePkr(value) ?? NaN);
+  const rate = body.ratePercent === undefined ? undefined : parsePercent(body.ratePercent) ?? NaN;
   const input: QuoteInput = {
     cashPrice: amount(body.cashPrice) ?? NaN,
     downPayment: amount(body.downPayment) ?? 0,
     method: body.method as QuoteInput['method'],
     fixedCharge: amount(body.fixedCharge),
+    installmentPrice: amount(body.installmentPrice),
+    rateBasisPoints: rate,
+    upfrontFee: amount(body.upfrontFee),
     installmentCount: Number(body.installmentCount),
     frequency: body.frequency as QuoteInput['frequency'],
     firstDueDate: String(body.firstDueDate ?? ''),
@@ -49,5 +81,5 @@ export async function POST(request: NextRequest) {
 
   const result = createQuote(input);
   if (!result.ok) return NextResponse.json({ errors: result.errors }, { status: 422 });
-  return NextResponse.json({ quote: result.quote }, { headers: { 'Cache-Control': 'no-store' } });
+  return NextResponse.json({ quote: result.quote }, { headers: noStore });
 }

@@ -1,23 +1,44 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from '@jest/globals';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ContractApplicationForm } from '@/components/contracts/ContractApplicationForm';
+import { DEMO_PLANS, DEMO_PRICE_LIST, DEMO_PRODUCTS } from '@/lib/domain/demo-scenarios';
 
 declare const jest: typeof import('@jest/globals').jest;
+
+const ALI = '123e4567-e89b-42d3-a456-426614174001';
+const BILAL = '123e4567-e89b-42d3-a456-426614174002';
+const G1 = '123e4567-e89b-42d3-a456-426614174011';
+const G2 = '123e4567-e89b-42d3-a456-426614174012';
+const G3 = '123e4567-e89b-42d3-a456-426614174013';
+
 jest.mock('@/hooks/use-customers', () => ({
   useCustomers: () => ({ data: [
-    { customer_id: '123e4567-e89b-42d3-a456-426614174001', full_name: 'Alice', cnic_number: '1234512345671' },
-    { customer_id: '123e4567-e89b-42d3-a456-426614174002', full_name: 'Bob', cnic_number: '1234512345672' },
+    { customer_id: ALI, full_name: 'Ali', cnic_number: '3520200000001', monthly_income: 60000 },
+    { customer_id: BILAL, full_name: 'Bilal', cnic_number: '3520200000002', monthly_income: null },
   ] }),
 }));
 jest.mock('@/hooks/use-guarantors', () => ({
-  useGuarantors: (customerId: string) => ({ data: customerId?.endsWith('001') ? [
-    { guarantor_id: '123e4567-e89b-42d3-a456-426614174003', full_name: 'Alice guarantor' },
-  ] : [] }),
+  useGuarantors: (customerId: string | null) => ({ data: customerId === ALI
+    ? [{ guarantor_id: G1, full_name: 'Usman', relationship_to_customer: 'Brother' }]
+    : customerId === BILAL
+      ? [
+        { guarantor_id: G2, full_name: 'Hamza', relationship_to_customer: 'Colleague' },
+        { guarantor_id: G3, full_name: 'Kamran', relationship_to_customer: 'Uncle' },
+      ]
+      : [] }),
 }));
-jest.mock('@/hooks/use-contracts', () => ({
-  useCreateContract: () => ({ mutateAsync: (data: unknown) => mockCreateContract(data) }),
+jest.mock('@/hooks/use-financing', () => ({
+  ApplicationError: class extends Error {},
+  useProducts: () => ({ data: Object.values(jest.requireActual<typeof import('@/lib/domain/demo-scenarios')>(
+    '@/lib/domain/demo-scenarios').DEMO_PRODUCTS) }),
+  useFinancingPlans: () => ({ data: Object.values(jest.requireActual<typeof import('@/lib/domain/demo-scenarios')>(
+    '@/lib/domain/demo-scenarios').DEMO_PLANS) }),
+  usePriceList: () => ({ data: jest.requireActual<typeof import('@/lib/domain/demo-scenarios')>(
+    '@/lib/domain/demo-scenarios').DEMO_PRICE_LIST }),
+  useCreateApplication: () => ({ mutateAsync: (data: unknown) => mockCreate(data), isPending: false }),
 }));
-const mockCreateContract = jest.fn<(data: unknown) => Promise<void>>().mockResolvedValue(undefined);
+const mockCreate = jest.fn<(data: unknown) => Promise<unknown>>().mockResolvedValue({ contractId: 'c1' });
+
 const originalScrollIntoView = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
 beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: jest.fn() });
@@ -27,7 +48,7 @@ afterAll(() => {
   else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
 });
 beforeEach(() => {
-  mockCreateContract.mockClear();
+  mockCreate.mockClear();
 });
 
 function choose(label: RegExp, option: RegExp) {
@@ -35,83 +56,101 @@ function choose(label: RegExp, option: RegExp) {
   fireEvent.click(screen.getByRole('option', { name: option }));
 }
 
-function fillPlan({ price = '120000', down = '30000', months = '12', due = '2027-01-31' } = {}) {
-  fireEvent.change(screen.getByLabelText(/Product Price/), { target: { value: price } });
-  fireEvent.change(screen.getByLabelText(/Down Payment/), { target: { value: down } });
-  fireEvent.change(screen.getByLabelText(/Total Months/), { target: { value: months } });
-  fireEvent.change(screen.getByLabelText(/First Due Date/), { target: { value: due } });
+function aliRedmi({ guarantor = true } = {}) {
+  render(<ContractApplicationForm />);
+  choose(/^Customer/, /^Ali -/);
+  if (guarantor) fireEvent.click(screen.getByRole('checkbox', { name: /Usman/ }));
+  choose(/^Product/, /^Redmi 15C/);
+  choose(/^Financing Plan/, /price list/);
+  fireEvent.change(screen.getByRole('textbox', { name: /^Advance/ }), { target: { value: '10000' } });
+  fireEvent.change(screen.getByLabelText(/First Due Date/), { target: { value: '2027-01-10' } });
+  choose(/^Tenure/, /^6 months$/);
 }
 
-describe('contract payment preview', () => {
-  it('quotes exactly from the latest fields and clears the preview for invalid inputs', () => {
-    render(<ContractApplicationForm />);
-    fillPlan();
-    expect(screen.getByText('Rs 7,500.00')).toBeTruthy();
-    expect(screen.getByText('2027-01-31 → 2027-12-31')).toBeTruthy(); // month-end anchoring
-    fireEvent.change(screen.getByLabelText(/Total Months/), { target: { value: '6' } });
-    expect(screen.queryByText('Rs 7,500.00')).toBeNull();
-    expect(screen.getByText('Rs 15,000.00')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText(/Product Price/), { target: { value: '20000' } });
-    expect(screen.queryByText('Payment Plan Preview')).toBeNull();
-    expect(screen.getByText(/Down payment cannot exceed the product price/)).toBeTruthy();
-    fireEvent.change(screen.getByLabelText(/Product Price/), { target: { value: '' } });
-    expect(screen.queryByText('Payment Plan Preview')).toBeNull();
+describe('Ali buys a Redmi 15C on installments', () => {
+  it('previews 45,000 on installments: 10,000 advance, 5,833 × 5 + 5,835', () => {
+    aliRedmi();
+    expect(screen.getByText('Payment Plan Preview')).toBeTruthy();
+    expect(screen.getAllByText('Rs 45,000.00').length).toBeGreaterThan(0); // total on installments
+    expect(screen.getAllByText('Rs 13,000.00').length).toBeGreaterThan(0); // markup
+    expect(screen.getAllByText('Rs 10,000.00').length).toBeGreaterThan(0); // due at signing
+    expect(screen.getAllByText('Rs 5,833.00').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Rs 5,835.00').length).toBeGreaterThan(0);
+    expect(screen.getByText('Customer CNIC copy, Guarantor CNIC copy, Customer photo', { exact: false })).toBeTruthy();
   });
 
-  it('needs an explicit first due date before quoting', () => {
-    render(<ContractApplicationForm />);
-    fillPlan({ due: '' });
-    expect(screen.queryByText('Payment Plan Preview')).toBeNull();
+  it('lists every tenure from the shop price list', () => {
+    aliRedmi();
+    for (const months of [3, 6, 9, 12]) {
+      expect(screen.getByRole('button', { name: `Choose ${months} months` })).toBeTruthy();
+    }
+    expect(screen.getByText('Rs 9,333.00 (last Rs 9,334.00)')).toBeTruthy();
   });
 
-  it('puts the rounding remainder on the final installment', () => {
-    render(<ContractApplicationForm />);
-    fillPlan({ price: '10000', down: '0', months: '3' });
-    expect(screen.getByText('Rs 3,333.33')).toBeTruthy();
-    expect(screen.getByText('Rs 3,333.34')).toBeTruthy();
-  });
-
-  it('adds a fixed markup and enforces the charge cap', () => {
-    render(<ContractApplicationForm />);
-    fillPlan({ months: '6' });
-    choose(/Financing Method/, /Fixed markup/);
-    fireEvent.change(screen.getByLabelText(/Fixed Charge/), { target: { value: '9000' } });
-    expect(screen.getByText('Rs 16,500.00')).toBeTruthy(); // (90,000 + 9,000) / 6
-    fireEvent.change(screen.getByLabelText(/Fixed Charge/), { target: { value: '50000' } });
-    expect(screen.queryByText('Payment Plan Preview')).toBeNull();
-    expect(screen.getByText(/exceeds the allowed limit/)).toBeTruthy();
-  });
-
-  it('does not store a derived installment in an unvalidated hidden input', () => {
-    const { container } = render(<ContractApplicationForm />);
-    expect(container.querySelector('input[name="monthly_installment"]')).toBeNull();
-    fillPlan({ months: '1.5' });
-    expect(screen.queryByText('Payment Plan Preview')).toBeNull();
-  });
-
-  it('clears an incompatible guarantor and submits the latest validated quote', async () => {
-    render(<ContractApplicationForm />);
-    choose(/^Customer/, /^Alice -/);
-    choose(/Guarantor/, /Alice guarantor/);
-    choose(/^Customer/, /^Bob -/);
-    expect(screen.getByRole('combobox', { name: /Guarantor/ }).textContent).toBe('None');
-    choose(/Guarantor/, /^None$/); // Optional choice must never use an empty Radix value.
-    fireEvent.change(screen.getByLabelText(/Product Name/), { target: { value: 'Test Phone' } });
-    fillPlan({ months: '6' });
+  it('submits the deal for the server to quote and verify', async () => {
+    aliRedmi();
     fireEvent.click(screen.getByRole('button', { name: 'Create Application' }));
-    await waitFor(() => expect(mockCreateContract).toHaveBeenCalledWith(expect.objectContaining({
-      customer_id: '123e4567-e89b-42d3-a456-426614174002',
-      guarantor_id: null,
-      product_price: 120000,
-      down_payment: 30000,
-      interest_rate: 0,
-      monthly_installment: 15000,
-      total_months: 6,
+    await waitFor(() => expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({
+      customerId: ALI,
+      guarantorIds: [G1],
+      planId: DEMO_PLANS.mobilePriceList.plan_id,
+      productId: DEMO_PRODUCTS.redmi15c.product_id,
+      advance: { mode: 'amount', value: '10000' },
+      months: 6,
+      firstDueDate: '2027-01-10',
+      applicationKey: expect.stringMatching(/^[0-9a-f-]{36}$/),
     })));
   });
 
-  it('warns that approval is disabled until financing terms are signed off', () => {
-    render(<ContractApplicationForm />);
-    expect(screen.getByRole('note').textContent).toMatch(/cannot be approved yet/);
+  it('requires the plan\'s guarantor before submitting', () => {
+    aliRedmi({ guarantor: false });
+    expect(screen.getByText('Select 1 guarantor(s) to continue.')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Create Application' }) as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it('flags an advance below the plan minimum', () => {
+    aliRedmi();
+    fireEvent.change(screen.getByRole('textbox', { name: /^Advance/ }), { target: { value: '5000' } });
+    expect(screen.getAllByText(/below this plan's minimum/).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Payment Plan Preview')).toBeNull();
+  });
+
+  it('only offers plans for the product category', () => {
+    render(<ContractApplicationForm />);
+    choose(/^Product/, /^Redmi 15C/);
+    fireEvent.keyDown(screen.getByRole('combobox', { name: /^Financing Plan/ }), { key: 'Enter' });
+    expect(screen.queryByRole('option', { name: /Bike/ })).toBeNull();
+    expect(screen.getByRole('option', { name: /Mobile 0%/ })).toBeTruthy();
+  });
+});
+
+describe('Bilal buys a Honda CD 70', () => {
+  it('takes a 30% advance and compares tenures up to 60 months', () => {
+    render(<ContractApplicationForm />);
+    choose(/^Customer/, /^Bilal -/);
+    fireEvent.click(screen.getByRole('checkbox', { name: /Hamza/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Kamran/ }));
+    choose(/^Product/, /^Honda CD 70/);
+    choose(/^Financing Plan/, /Bike/);
+    choose(/Advance type/, /% of cash/);
+    fireEvent.change(screen.getByRole('textbox', { name: /^Advance/ }), { target: { value: '30' } });
+    fireEvent.change(screen.getByLabelText(/First Due Date/), { target: { value: '2027-02-01' } });
+    expect(screen.getByRole('button', { name: 'Choose 60 months' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Choose 12 months' }));
+    expect(screen.getByText('= Rs 49,500.00')).toBeTruthy();
+    expect(screen.getAllByText('Rs 11,360.00').length).toBeGreaterThan(0);
+    expect(screen.getByText('Rs 51,500.00')).toBeTruthy(); // due at signing: advance + 2,000 file charges
+    expect(screen.getByText('Not assessed (no income on file)')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Create Application' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+it('warns that approval is disabled until financing terms are signed off', () => {
+  render(<ContractApplicationForm />);
+  expect(screen.getByRole('note').textContent).toMatch(/cannot be approved yet/);
+});
+
+it('keeps the demo price list consistent with the product', () => {
+  expect(DEMO_PRICE_LIST.every((row) => row.product_id === DEMO_PRODUCTS.redmi15c.product_id)).toBe(true);
 });

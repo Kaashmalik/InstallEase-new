@@ -1,10 +1,11 @@
 /**
  * Contract Application Form Component
  *
- * Quotes installment applications with the `installments-v1` engine
- * (integer paisa, zero-charge or fixed-markup, explicit first due date) and
- * records them as pending. Approval stays disabled until financing terms are
- * signed off (see `@/lib/feature-flags`).
+ * Walks staff through a real shop deal: customer and guarantor(s) → product
+ * (cash price) → the shop's financing plan → advance (amount or % of cash
+ * price) → tenure → first due date. Previews every tenure side by side and the
+ * full schedule with the same engine the server uses; the server re-quotes and
+ * the database re-verifies on submit. Applications are saved as pending.
  *
  * @module components/contracts/ContractApplicationForm
  */
@@ -12,19 +13,34 @@
 'use client';
 
 import { useState } from 'react';
-import { useForm, useWatch } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { contractSchema, type ContractFormData } from '@/lib/validations/contract';
-import { useCreateContract } from '@/hooks/use-contracts';
 import { useCustomers } from '@/hooks/use-customers';
 import { useGuarantors } from '@/hooks/use-guarantors';
 import {
-  createQuote,
+  ApplicationError,
+  useCreateApplication,
+  useFinancingPlans,
+  usePriceList,
+  useProducts,
+} from '@/hooks/use-financing';
+import {
+  formatPercent,
   formatPkr,
+  minimumAdvance,
+  parsePercent,
   parsePkr,
-  type QuoteErrorCode,
-  type QuoteResult,
 } from '@/lib/domain/installments';
+import {
+  planLimits,
+  planOptions,
+  plansForCategory,
+  priceListLookup,
+  describePlan,
+  PRICING_METHOD_LABELS,
+  upfrontFee,
+  type AdvanceInput,
+} from '@/lib/domain/financing-plans';
+import { dbMoneyToPaisa } from '@/lib/domain/balances';
+import { QUOTE_ERROR_MESSAGES, quoteErrorMessages } from '@/lib/domain/quote-messages';
 import { financingTermsApproved } from '@/lib/feature-flags';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -43,130 +59,84 @@ interface ContractApplicationFormProps {
   onSuccess?: () => void;
 }
 
-type QuoteInputs = Pick<ContractFormData,
-  'product_price' | 'down_payment' | 'method' | 'fixed_charge' | 'total_months' | 'first_due_date'>;
+type AdvanceMode = 'amount' | 'percent';
 
-const QUOTE_ERROR_MESSAGES: Record<QuoteErrorCode, string> = {
-  INVALID_AMOUNT: 'Enter valid amounts (up to 2 decimals).',
-  DOWN_PAYMENT_EXCEEDS_PRICE: 'Down payment cannot exceed the product price.',
-  CASH_SALE: 'Nothing is left to finance; record this as a cash sale instead.',
-  INVALID_COUNT: 'Total months must be a whole number between 1 and 60.',
-  COUNT_EXCEEDS_PRINCIPAL: 'The financed amount is too small for that many installments.',
-  CHARGE_NOT_ALLOWED: 'Zero-charge plans cannot include a fixed charge.',
-  CHARGE_REQUIRED: 'Enter the fixed charge for a fixed-markup plan.',
-  CHARGE_EXCEEDS_LIMIT: 'The fixed charge exceeds the allowed limit (50% of the financed amount).',
-  INVALID_METHOD: 'Choose a financing method.',
-  INVALID_FREQUENCY: 'Unsupported payment frequency.',
-  INVALID_DATE: 'Choose a valid first due date.',
-};
-
-/** Quote from the current inputs; null while required inputs are incomplete. */
-export function quoteFromInputs(values: Partial<QuoteInputs>): QuoteResult | null {
-  const cashPrice = parsePkr(values.product_price);
-  const downPayment = parsePkr(values.down_payment ?? 0);
-  const fixedCharge = values.method === 'fixed_markup' ? parsePkr(values.fixed_charge ?? 0) : 0;
-  if (cashPrice === null || downPayment === null || fixedCharge === null) return null;
-  if (!values.method || !values.first_due_date || !Number.isFinite(values.total_months)) return null;
-
-  return createQuote({
-    cashPrice,
-    downPayment,
-    method: values.method,
-    fixedCharge,
-    installmentCount: values.total_months as number,
-    frequency: 'monthly',
-    firstDueDate: values.first_due_date,
-  });
+function parseAdvance(mode: AdvanceMode, value: string): AdvanceInput | null {
+  if (mode === 'amount') {
+    const amount = parsePkr(value);
+    return amount === null ? null : { mode, amount };
+  }
+  const basisPoints = parsePercent(value);
+  return basisPoints === null || basisPoints > 10_000 ? null : { mode, basisPoints };
 }
 
-const quoteErrorMessages = (result: Extract<QuoteResult, { ok: false }>) =>
-  [...new Set(result.errors.map((error) => QUOTE_ERROR_MESSAGES[error.code]))];
-
 export function ContractApplicationForm({ onSuccess }: ContractApplicationFormProps) {
-  const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
+  const [customerId, setCustomerId] = useState('');
+  const [guarantorIds, setGuarantorIds] = useState<string[]>([]);
+  const [productId, setProductId] = useState('');
+  const [planId, setPlanId] = useState('');
+  const [advanceMode, setAdvanceMode] = useState<AdvanceMode>('amount');
+  const [advanceValue, setAdvanceValue] = useState('');
+  const [months, setMonths] = useState<number | null>(null);
+  const [firstDueDate, setFirstDueDate] = useState('');
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  // One key per application: a retried or double-clicked submit is not duplicated.
+  const [applicationKey, setApplicationKey] = useState(() => crypto.randomUUID());
 
   const { data: customers } = useCustomers();
-  const { data: guarantors } = useGuarantors(selectedCustomerId || null);
-  const createContract = useCreateContract();
+  const { data: guarantors } = useGuarantors(customerId || null);
+  const { data: products = [] } = useProducts();
+  const { data: plans = [] } = useFinancingPlans();
+  const { data: prices = [] } = usePriceList();
+  const createApplication = useCreateApplication();
 
-  const {
-    register,
-    handleSubmit,
-    formState: { errors, isSubmitting },
-    control,
-    setValue,
-    setError,
-  } = useForm<ContractFormData>({
-    resolver: zodResolver(contractSchema),
-    defaultValues: {
-      product_name: '',
-      product_price: 0,
-      down_payment: 0,
-      method: 'zero_charge',
-      fixed_charge: 0,
-      total_months: 12,
-      first_due_date: '',
-    },
-  });
+  const activeProducts = products.filter((product) => product.is_active);
+  const product = activeProducts.find((p) => p.product_id === productId);
+  const availablePlans = product ? plansForCategory(plans, product.category) : [];
+  const plan = availablePlans.find((p) => p.plan_id === planId);
+  const cashPrice = product ? dbMoneyToPaisa(product.cash_price) : null;
+  const advance = parseAdvance(advanceMode, advanceValue);
 
-  const [productPrice, downPayment, method, fixedCharge, totalMonths, firstDueDate, guarantorId] = useWatch({
-    control,
-    name: ['product_price', 'down_payment', 'method', 'fixed_charge', 'total_months', 'first_due_date', 'guarantor_id'],
-  });
-  const quoteResult = quoteFromInputs({
-    product_price: productPrice,
-    down_payment: downPayment,
-    method,
-    fixed_charge: fixedCharge,
-    total_months: totalMonths,
-    first_due_date: firstDueDate,
-  });
-  const quote = quoteResult?.ok ? quoteResult.quote : null;
+  const options = plan && cashPrice !== null && advance && firstDueDate
+    ? planOptions(plan, { cashPrice, advance, firstDueDate }, (m) => priceListLookup(prices, productId, m))
+    : [];
+  const selected = options.find((option) => option.installmentCount === months);
+  const quote = selected?.result.ok ? selected.result.quote : null;
+  const guarantorsRequired = plan?.guarantors_required ?? 0;
+  const customer = customers?.find((c) => c.customer_id === customerId);
 
-  const onSubmit = async (data: ContractFormData) => {
-    if (!selectedCustomerId) {
-      alert('Please select a customer');
-      return;
-    }
+  const toggleGuarantor = (id: string, checked: boolean) =>
+    setGuarantorIds((current) => (checked ? [...current, id] : current.filter((g) => g !== id)));
 
-    // Re-quote from resolver-validated inputs, never a stale preview.
-    const result = quoteFromInputs(data);
-    if (!result?.ok) {
-      setError('root', {
-        message: result ? quoteErrorMessages(result).join(' ') : 'Check the payment plan inputs before submitting.',
-      });
-      return;
-    }
+  const canSubmit = !!customerId && !!quote && !!plan && !!months &&
+    guarantorIds.length >= guarantorsRequired && !createApplication.isPending;
 
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!canSubmit || !plan || !months) return;
+    setSubmitError(null);
     try {
-      // The contracts table predates the engine: it has no charge, final-payment
-      // or schedule columns, so the quote snapshot is not persisted yet. That is
-      // one reason approval stays behind the financing-terms flag.
-      await createContract.mutateAsync({
-        customer_id: selectedCustomerId,
-        guarantor_id: data.guarantor_id || null,
-        product_name: data.product_name,
-        product_price: result.quote.input.cashPrice / 100,
-        down_payment: result.quote.input.downPayment / 100,
-        interest_rate: 0,
-        monthly_installment: result.quote.regularInstallment / 100,
-        total_months: data.total_months,
+      await createApplication.mutateAsync({
+        applicationKey,
+        customerId,
+        guarantorIds,
+        planId: plan.plan_id,
+        productId,
+        advance: { mode: advanceMode, value: advanceValue },
+        months,
+        firstDueDate,
       });
-
+      setApplicationKey(crypto.randomUUID());
       onSuccess?.();
     } catch (error) {
-      console.error('Error creating contract:', error);
-      alert('Failed to create contract. Please try again.');
+      setSubmitError(error instanceof ApplicationError
+        ? [error.message, ...error.errors.map((e) => QUOTE_ERROR_MESSAGES[e.code])].join(' ')
+        : 'The application could not be created. Please try again.');
     }
   };
 
-  const selectedCustomer = customers?.find((c) => c.customer_id === selectedCustomerId);
-  const debtToIncomeRatio = quote && selectedCustomer?.monthly_income
-    ? (quote.regularInstallment / 100 / selectedCustomer.monthly_income) * 100
-    : null;
-
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
+    <form onSubmit={handleSubmit} className="space-y-6">
       {!financingTermsApproved && (
         <p role="note" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
           Financing terms are awaiting finance/legal sign-off. Applications are saved as pending and
@@ -174,179 +144,212 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
         </p>
       )}
 
+      {/* 1. Customer and guarantors */}
       <div className="space-y-2">
-        <Label htmlFor="customer_id">
-          Customer <span className="text-destructive">*</span>
-        </Label>
+        <Label htmlFor="customer_id">Customer <span className="text-destructive">*</span></Label>
         <Select
-          value={selectedCustomerId}
-          onValueChange={(value) => {
-            setSelectedCustomerId(value);
-            setValue('customer_id', value, { shouldValidate: true });
-            setValue('guarantor_id', null);
-          }}
+          value={customerId}
+          onValueChange={(value) => { setCustomerId(value); setGuarantorIds([]); setSubmitError(null); }}
         >
-          <SelectTrigger id="customer_id">
-            <SelectValue placeholder="Select a customer" />
-          </SelectTrigger>
+          <SelectTrigger id="customer_id"><SelectValue placeholder="Select a customer" /></SelectTrigger>
           <SelectContent>
-            {customers?.map((customer) => (
-              <SelectItem key={customer.customer_id} value={customer.customer_id}>
-                {customer.full_name} - ID ending {customer.cnic_number.slice(-4)}
+            {customers?.map((c) => (
+              <SelectItem key={c.customer_id} value={c.customer_id}>
+                {c.full_name} - ID ending {c.cnic_number.slice(-4)}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
-        {errors.customer_id && (
-          <p className="text-sm text-destructive">{errors.customer_id.message}</p>
-        )}
       </div>
 
-      {selectedCustomerId && (
+      {customerId && (
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-medium">
+            Guarantors{guarantorsRequired > 0 ? ` (${guarantorsRequired} required)` : ' (optional)'}
+          </legend>
+          {guarantors && guarantors.length > 0 ? guarantors.map((g) => (
+            <label key={g.guarantor_id} className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={guarantorIds.includes(g.guarantor_id)}
+                onChange={(event) => toggleGuarantor(g.guarantor_id, event.target.checked)}
+              />
+              {g.full_name} - {g.relationship_to_customer || 'Guarantor'}
+            </label>
+          )) : (
+            <p className="text-sm text-muted-foreground">No guarantors on file for this customer.</p>
+          )}
+        </fieldset>
+      )}
+
+      {/* 2. Product and plan */}
+      <div className="grid gap-4 md:grid-cols-2">
         <div className="space-y-2">
-          <Label htmlFor="guarantor_id">Guarantor (Optional)</Label>
+          <Label htmlFor="product_id">Product <span className="text-destructive">*</span></Label>
           <Select
-            value={guarantorId || 'none'}
-            onValueChange={(value) => setValue('guarantor_id', value === 'none' ? null : value)}
+            value={productId}
+            onValueChange={(value) => { setProductId(value); setPlanId(''); setMonths(null); setSubmitError(null); }}
           >
-            <SelectTrigger id="guarantor_id">
-              <SelectValue placeholder="Select a guarantor (optional)" />
-            </SelectTrigger>
+            <SelectTrigger id="product_id"><SelectValue placeholder="Select a product" /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="none">None</SelectItem>
-              {guarantors?.map((guarantor) => (
-                <SelectItem key={guarantor.guarantor_id} value={guarantor.guarantor_id}>
-                  {guarantor.full_name} - {guarantor.relationship_to_customer || 'Guarantor'}
+              {activeProducts.map((p) => (
+                <SelectItem key={p.product_id} value={p.product_id}>
+                  {p.name} - {formatPkr(dbMoneyToPaisa(p.cash_price))} cash
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
+          {activeProducts.length === 0 && (
+            <p className="text-sm text-muted-foreground">
+              No products yet. Add them under Settings → Financing.
+            </p>
+          )}
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="plan_id">Financing Plan <span className="text-destructive">*</span></Label>
+          <Select
+            value={planId}
+            onValueChange={(value) => { setPlanId(value); setMonths(null); setSubmitError(null); }}
+            disabled={!product}
+          >
+            <SelectTrigger id="plan_id"><SelectValue placeholder="Select a plan" /></SelectTrigger>
+            <SelectContent>
+              {availablePlans.map((p) => (
+                <SelectItem key={p.plan_id} value={p.plan_id}>{p.name}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {product && availablePlans.length === 0 && (
+            <p className="text-sm text-muted-foreground">No active plan covers this product category.</p>
+          )}
+        </div>
+      </div>
+
+      {plan && cashPrice !== null && (
+        <div className="rounded-md border p-3 text-sm space-y-1">
+          <p><span className="font-medium">{PRICING_METHOD_LABELS[plan.pricing_method]}:</span> {describePlan(plan)}</p>
+          <p>
+            Minimum advance {formatPkr(minimumAdvance(cashPrice, planLimits(plan)))}
+            {plan.min_advance_basis_points > 0 && ` (${formatPercent(plan.min_advance_basis_points)} of cash price)`}
+            {upfrontFee(plan, cashPrice) > 0 && ` · File/processing fee ${formatPkr(upfrontFee(plan, cashPrice))}`}
+          </p>
+          {plan.documents_required.length > 0 && (
+            <p>Documents: {plan.documents_required.join(', ')}</p>
+          )}
         </div>
       )}
 
-      <div className="grid gap-4 md:grid-cols-2">
+      {/* 3. Advance, tenure, first due date */}
+      <div className="grid gap-4 md:grid-cols-3">
         <div className="space-y-2">
-          <Label htmlFor="product_name">
-            Product Name <span className="text-destructive">*</span>
-          </Label>
-          <Input
-            id="product_name"
-            {...register('product_name')}
-            placeholder="Samsung Galaxy S24"
-            aria-invalid={errors.product_name ? 'true' : 'false'}
-          />
-          {errors.product_name && (
-            <p className="text-sm text-destructive">{errors.product_name.message}</p>
+          <Label htmlFor="advance_value">Advance <span className="text-destructive">*</span></Label>
+          <div className="flex gap-2">
+            <Select value={advanceMode} onValueChange={(value) => setAdvanceMode(value as AdvanceMode)}>
+              <SelectTrigger id="advance_mode" aria-label="Advance type" className="w-28"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="amount">Rs</SelectItem>
+                <SelectItem value="percent">% of cash</SelectItem>
+              </SelectContent>
+            </Select>
+            <Input
+              id="advance_value"
+              inputMode="decimal"
+              value={advanceValue}
+              onChange={(event) => setAdvanceValue(event.target.value)}
+              placeholder={advanceMode === 'amount' ? '10000' : '30'}
+              aria-invalid={advanceValue !== '' && !advance}
+            />
+          </div>
+          {advance?.mode === 'percent' && quote && (
+            <p className="text-xs text-muted-foreground">= {formatPkr(quote.input.downPayment)}</p>
           )}
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="product_price">
-            Product Price (PKR) <span className="text-destructive">*</span>
-          </Label>
-          <Input
-            id="product_price"
-            type="number"
-            step="0.01"
-            {...register('product_price', { valueAsNumber: true })}
-            placeholder="150000"
-            aria-invalid={errors.product_price ? 'true' : 'false'}
-          />
-          {errors.product_price && (
-            <p className="text-sm text-destructive">{errors.product_price.message}</p>
-          )}
-        </div>
-      </div>
-
-      <div className="grid gap-4 md:grid-cols-2">
-        <div className="space-y-2">
-          <Label htmlFor="down_payment">Down Payment (PKR)</Label>
-          <Input
-            id="down_payment"
-            type="number"
-            step="0.01"
-            {...register('down_payment', { valueAsNumber: true })}
-            placeholder="30000"
-            aria-invalid={errors.down_payment ? 'true' : 'false'}
-          />
-          {errors.down_payment && (
-            <p className="text-sm text-destructive">{errors.down_payment.message}</p>
-          )}
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="method">Financing Method</Label>
+          <Label htmlFor="months">Tenure <span className="text-destructive">*</span></Label>
           <Select
-            value={method}
-            onValueChange={(value) => {
-              setValue('method', value as ContractFormData['method']);
-              if (value === 'zero_charge') setValue('fixed_charge', 0);
-            }}
+            value={months ? String(months) : ''}
+            onValueChange={(value) => setMonths(Number(value))}
+            disabled={!plan}
           >
-            <SelectTrigger id="method">
-              <SelectValue />
-            </SelectTrigger>
+            <SelectTrigger id="months"><SelectValue placeholder="Months" /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="zero_charge">Zero charge</SelectItem>
-              <SelectItem value="fixed_markup">Fixed markup</SelectItem>
+              {[...(plan?.allowed_months ?? [])].sort((a, b) => a - b).map((m) => (
+                <SelectItem key={m} value={String(m)}>{m} months</SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </div>
-      </div>
-
-      <div className="grid gap-4 md:grid-cols-3">
-        {method === 'fixed_markup' && (
-          <div className="space-y-2">
-            <Label htmlFor="fixed_charge">Fixed Charge (PKR)</Label>
-            <Input
-              id="fixed_charge"
-              type="number"
-              step="0.01"
-              {...register('fixed_charge', { valueAsNumber: true })}
-              placeholder="10000"
-              aria-invalid={errors.fixed_charge ? 'true' : 'false'}
-            />
-            {errors.fixed_charge && (
-              <p className="text-sm text-destructive">{errors.fixed_charge.message}</p>
-            )}
-          </div>
-        )}
 
         <div className="space-y-2">
-          <Label htmlFor="total_months">
-            Total Months <span className="text-destructive">*</span>
-          </Label>
-          <Input
-            id="total_months"
-            type="number"
-            {...register('total_months', { valueAsNumber: true })}
-            placeholder="12"
-            aria-invalid={errors.total_months ? 'true' : 'false'}
-          />
-          {errors.total_months && (
-            <p className="text-sm text-destructive">{errors.total_months.message}</p>
-          )}
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="first_due_date">
-            First Due Date <span className="text-destructive">*</span>
-          </Label>
+          <Label htmlFor="first_due_date">First Due Date <span className="text-destructive">*</span></Label>
           <Input
             id="first_due_date"
             type="date"
-            {...register('first_due_date')}
-            aria-invalid={errors.first_due_date ? 'true' : 'false'}
+            value={firstDueDate}
+            onChange={(event) => setFirstDueDate(event.target.value)}
           />
-          {errors.first_due_date && (
-            <p className="text-sm text-destructive">{errors.first_due_date.message}</p>
-          )}
         </div>
       </div>
 
-      {quoteResult && !quoteResult.ok && (
+      {/* All tenures side by side */}
+      {options.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>All options</CardTitle>
+            <CardDescription>Same product and advance, every tenure this plan offers</CardDescription>
+          </CardHeader>
+          <CardContent className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-muted-foreground">
+                  <th className="py-1 pr-3">Tenure</th>
+                  <th className="py-1 pr-3">Monthly</th>
+                  <th className="py-1 pr-3">Total on installments</th>
+                  <th className="py-1 pr-3">Markup</th>
+                  <th className="py-1"><span className="sr-only">Action</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {options.map(({ installmentCount, result }) => (
+                  <tr key={installmentCount} className={installmentCount === months ? 'bg-muted' : ''}>
+                    <td className="py-1 pr-3">{installmentCount} months</td>
+                    {result.ok ? (
+                      <>
+                        <td className="py-1 pr-3">
+                          {formatPkr(result.quote.regularInstallment)}
+                          {result.quote.finalInstallment !== result.quote.regularInstallment &&
+                            ` (last ${formatPkr(result.quote.finalInstallment)})`}
+                        </td>
+                        <td className="py-1 pr-3">{formatPkr(result.quote.installmentPrice)}</td>
+                        <td className="py-1 pr-3">{formatPkr(result.quote.charge)}</td>
+                        <td className="py-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            aria-label={`Choose ${installmentCount} months`}
+                            onClick={() => setMonths(installmentCount)}
+                          >
+                            Choose
+                          </Button>
+                        </td>
+                      </>
+                    ) : (
+                      <td className="py-1 text-destructive" colSpan={4}>{quoteErrorMessages(result).join(' ')}</td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+      )}
+
+      {selected && !selected.result.ok && (
         <ul className="list-disc space-y-1 pl-5 text-sm text-destructive">
-          {quoteErrorMessages(quoteResult).map((message) => <li key={message}>{message}</li>)}
+          {quoteErrorMessages(selected.result).map((message) => <li key={message}>{message}</li>)}
         </ul>
       )}
 
@@ -354,67 +357,75 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
         <Card>
           <CardHeader>
             <CardTitle>Payment Plan Preview</CardTitle>
-            <CardDescription>Quote {quote.calculationVersion}; amounts are exact to the paisa</CardDescription>
+            <CardDescription>Quote {quote.calculationVersion}; exact to the paisa. The server re-checks on submit.</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-2">
-            <div className="flex justify-between">
-              <span>Financed Principal:</span>
-              <span className="font-medium">{formatPkr(quote.principal)}</span>
+          <CardContent className="space-y-2 text-sm">
+            <Row label="Cash price" value={formatPkr(quote.input.cashPrice)} />
+            <Row label="Advance" value={formatPkr(quote.input.downPayment)} />
+            <Row label="Remaining balance" value={formatPkr(quote.principal)} />
+            <Row label={`Markup (${formatPercent(quote.chargeBasisPointsOfCashPrice)} of cash price)`} value={formatPkr(quote.charge)} />
+            <Row label="Total on installments" value={formatPkr(quote.installmentPrice)} />
+            {quote.upfrontFee > 0 && <Row label="File/processing fee" value={formatPkr(quote.upfrontFee)} />}
+            <Row label="Due at signing" value={formatPkr(quote.dueAtSigning)} strong />
+            <Row label="Monthly installment" value={formatPkr(quote.regularInstallment)} strong />
+            <Row label="Final installment" value={formatPkr(quote.finalInstallment)} />
+            <Row
+              label="Installment-to-income"
+              value={customer?.monthly_income
+                ? `${((quote.regularInstallment / 100 / customer.monthly_income) * 100).toFixed(1)}%`
+                : 'Not assessed (no income on file)'}
+            />
+
+            <div className="overflow-x-auto pt-2">
+              <table className="w-full text-xs">
+                <caption className="text-left font-medium pb-1">Schedule</caption>
+                <thead>
+                  <tr className="text-left text-muted-foreground">
+                    <th className="pr-2">#</th><th className="pr-2">Due</th><th className="pr-2">Amount</th>
+                    <th className="pr-2">Principal</th><th className="pr-2">Markup</th><th>Balance after</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {quote.schedule.map((row) => (
+                    <tr key={row.number}>
+                      <td className="pr-2">{row.number}</td>
+                      <td className="pr-2">{row.dueDate}</td>
+                      <td className="pr-2">{formatPkr(row.amount)}</td>
+                      <td className="pr-2">{formatPkr(row.principalPortion)}</td>
+                      <td className="pr-2">{formatPkr(row.chargePortion)}</td>
+                      <td>{formatPkr(row.balanceAfter)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-            <div className="flex justify-between">
-              <span>Fixed Charge:</span>
-              <span className="font-medium">{formatPkr(quote.charge)}</span>
-            </div>
-            <div className="flex justify-between">
-              <span>Monthly Installment:</span>
-              <span className="font-medium">{formatPkr(quote.regularInstallment)}</span>
-            </div>
-            {quote.finalInstallment !== quote.regularInstallment && (
-              <div className="flex justify-between">
-                <span>Final Installment:</span>
-                <span className="font-medium">{formatPkr(quote.finalInstallment)}</span>
-              </div>
-            )}
-            <div className="flex justify-between">
-              <span>Total Payable (incl. down payment):</span>
-              <span className="font-medium">{formatPkr(quote.totalPayable)}</span>
-            </div>
-            <div className="flex justify-between">
-              <span>Schedule:</span>
-              <span className="font-medium">
-                {quote.schedule[0].dueDate} → {quote.schedule[quote.schedule.length - 1].dueDate}
-              </span>
-            </div>
-            {debtToIncomeRatio !== null && (
-              <div className="flex justify-between pt-2 border-t">
-                <span>Debt-to-Income Ratio:</span>
-                <span
-                  className={`font-medium ${
-                    debtToIncomeRatio > 40 ? 'text-red-600' : 'text-green-600'
-                  }`}
-                >
-                  {debtToIncomeRatio.toFixed(2)}%
-                </span>
-              </div>
-            )}
           </CardContent>
         </Card>
       )}
 
-      {errors.root && <p role="alert" className="text-sm text-destructive">{errors.root.message}</p>}
+      {quote && guarantorIds.length < guarantorsRequired && (
+        <p className="text-sm text-destructive">Select {guarantorsRequired} guarantor(s) to continue.</p>
+      )}
+      {submitError && <p role="alert" className="text-sm text-destructive">{submitError}</p>}
 
       <div className="flex justify-end gap-2 pt-4">
-        <Button type="submit" disabled={isSubmitting || !selectedCustomerId || !quote}>
-          {isSubmitting ? (
-            <>
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              Creating...
-            </>
+        <Button type="submit" disabled={!canSubmit}>
+          {createApplication.isPending ? (
+            <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Creating...</>
           ) : (
             'Create Application'
           )}
         </Button>
       </div>
     </form>
+  );
+}
+
+function Row({ label, value, strong = false }: { label: string; value: string; strong?: boolean }) {
+  return (
+    <div className="flex justify-between gap-4">
+      <span>{label}</span>
+      <span className={strong ? 'font-semibold' : 'font-medium'}>{value}</span>
+    </div>
   );
 }

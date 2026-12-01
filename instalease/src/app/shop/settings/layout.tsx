@@ -64,6 +64,12 @@ export default function ShopSettingsLayout({
                   🏪 Shop Profile
                 </Link>
                 <Link 
+                  href="/shop/settings/financing" 
+                  className="px-3 py-2 rounded-md hover:bg-gray-100 transition-colors text-gray-700"
+                >
+                  💳 Financing
+                </Link>
+                <Link 
                   href="/shop/settings/team" 
                   className="px-3 py-2 rounded-md hover:bg-gray-100 transition-colors text-gray-700"
                 >

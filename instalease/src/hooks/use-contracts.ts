@@ -81,48 +81,6 @@ export function useContract(contractId: string | null) {
 }
 
 /**
- * Create a new contract
- */
-export function useCreateContract() {
-  const queryClient = useQueryClient();
-  const { profile } = useAuthStore();
-
-  return useMutation({
-    mutationFn: async (contractData: {
-      customer_id: string;
-      guarantor_id?: string | null;
-      product_name: string;
-      product_price: number;
-      down_payment: number;
-      interest_rate: number;
-      monthly_installment: number;
-      total_months: number;
-      contract_pdf_url?: string;
-    }) => {
-      if (!profile?.shop_id) {
-        throw new Error('No shop ID available');
-      }
-
-      const { data, error } = await supabase
-        .from('contracts')
-        .insert({
-          ...contractData,
-          shop_id: profile.shop_id,
-          contract_status: 'pending',
-        })
-        .select()
-        .single();
-
-      if (error) throw error;
-      return data as Contract;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.contracts.list(profile?.shop_id ?? '') });
-    },
-  });
-}
-
-/**
  * Update contract status (for approval workflow)
  */
 export function useUpdateContractStatus() {

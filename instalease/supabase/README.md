@@ -63,3 +63,15 @@ Makes `customer-documents`, `guarantor-signatures` and `payment-slips` private (
 **Before applying:** existing `payment_slips.slip_image_url` values are public URLs for a bucket that was already private, so they likely never displayed; the viewer now signs them. Moving legacy objects into tenant folders is an operator task with the Storage API.
 
 Verified locally: suite 84/84 after migrations (15 new storage checks).
+
+## `20261202120000_financing_catalog.sql` (FIN-02)
+
+Adds the shop catalogue (`products`, `product_installment_prices`), versioned `financing_plans` (pricing method, tenures, minimum advance, fees, markup cap, rounding, guarantors, documents) and `contract_guarantors`. Owners/admins edit; staff read; customers and other shops see nothing; products and plans are deactivated, never deleted.
+
+**Direct `INSERT` on `contracts` is revoked.** Applications are created only through `create_contract_application(jsonb)`, which re-verifies the server quote against the plan (version, tenure, minimum advance, charge per method and cap, price list, fee, rounding and totals, guarantors, first due date) and is idempotent per `application_key`. Contracts now store the plan version, charge, fee, final installment, first due date and the quote snapshot.
+
+Verified locally: suite 108/108 after migrations (24 new FIN checks).
+
+## Demo data: `seed/demo_ayan_mobile.sql`
+
+Synthetic "Ayan Mobile" shop with illustrative prices: Redmi 15C (cash 32,000; 45,000 over 6 months; 10,000 advance), Honda CD 70 (cash 165,000; 1.5% flat per month; 20% minimum advance; 6-60 months), an appliance plan and a 0% plan, two customers, guarantors and two pending applications. Staging/demo only, never production. Re-runnable.
