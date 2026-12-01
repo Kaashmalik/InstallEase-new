@@ -10,6 +10,7 @@
 
 import { useState } from 'react';
 import { useContracts, useUpdateContractStatus } from '@/hooks/use-contracts';
+import { financingTermsApproved } from '@/lib/feature-flags';
 import { ContractApplicationForm } from '@/components/contracts/ContractApplicationForm';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -46,6 +47,7 @@ export default function ApplicationsPage() {
   const updateContractStatus = useUpdateContractStatus();
 
   const handleApprove = async (contractId: string) => {
+    if (!financingTermsApproved) return; // Guarded in the UI; see feature-flags.
     if (confirm('Approve this contract?')) {
       try {
         // In a real app, you'd generate the PDF here and upload it
@@ -173,6 +175,11 @@ export default function ApplicationsPage() {
                                 <Button
                                   variant="ghost"
                                   size="sm"
+                                  aria-label="Approve application"
+                                  title={financingTermsApproved
+                                    ? 'Approve application'
+                                    : 'Approval is disabled until financing terms are signed off'}
+                                  disabled={!financingTermsApproved}
                                   onClick={() => handleApprove(contract.contract_id)}
                                 >
                                   <Check className="h-4 w-4 text-green-600" />
@@ -180,6 +187,7 @@ export default function ApplicationsPage() {
                                 <Button
                                   variant="ghost"
                                   size="sm"
+                                  aria-label="Reject application"
                                   onClick={() => handleReject(contract.contract_id)}
                                 >
                                   <X className="h-4 w-4 text-red-600" />

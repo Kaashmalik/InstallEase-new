@@ -1,8 +1,11 @@
 /**
  * Contract Application Form Component
- * 
- * Form for creating installment applications with payment plan calculations.
- * 
+ *
+ * Quotes installment applications with the `installments-v1` engine
+ * (integer paisa, zero-charge or fixed-markup, explicit first due date) and
+ * records them as pending. Approval stays disabled until financing terms are
+ * signed off (see `@/lib/feature-flags`).
+ *
  * @module components/contracts/ContractApplicationForm
  */
 
@@ -15,7 +18,14 @@ import { contractSchema, type ContractFormData } from '@/lib/validations/contrac
 import { useCreateContract } from '@/hooks/use-contracts';
 import { useCustomers } from '@/hooks/use-customers';
 import { useGuarantors } from '@/hooks/use-guarantors';
-import { FinancialCalculator } from '@/lib/utils/calculations';
+import {
+  createQuote,
+  formatPkr,
+  parsePkr,
+  type QuoteErrorCode,
+  type QuoteResult,
+} from '@/lib/domain/installments';
+import { financingTermsApproved } from '@/lib/feature-flags';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -29,38 +39,49 @@ import {
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Loader2 } from 'lucide-react';
 
-/**
- * Props for ContractApplicationForm component
- */
 interface ContractApplicationFormProps {
   onSuccess?: () => void;
 }
 
-function calculatePreview(productPrice: number, downPayment: number, interestRate: number, totalMonths: number) {
-  if (
-    ![productPrice, downPayment, interestRate, totalMonths].every(Number.isFinite) ||
-    productPrice <= 0 || downPayment < 0 || downPayment > productPrice ||
-    interestRate < 0 || interestRate > 100 ||
-    !Number.isInteger(totalMonths) || totalMonths < 1 || totalMonths > 120
-  ) return null;
+type QuoteInputs = Pick<ContractFormData,
+  'product_price' | 'down_payment' | 'method' | 'fixed_charge' | 'total_months' | 'first_due_date'>;
 
-  const principal = productPrice - downPayment;
-  const monthlyInstallment = FinancialCalculator.calculateMonthlyInstallment(principal, interestRate, totalMonths);
-  const totalAmount = FinancialCalculator.calculateTotalAmount(downPayment, monthlyInstallment, totalMonths);
-  return {
-    principal,
-    monthlyInstallment,
-    totalAmount,
-    totalInterest: FinancialCalculator.calculateTotalInterest(productPrice, downPayment, totalAmount),
-  };
+const QUOTE_ERROR_MESSAGES: Record<QuoteErrorCode, string> = {
+  INVALID_AMOUNT: 'Enter valid amounts (up to 2 decimals).',
+  DOWN_PAYMENT_EXCEEDS_PRICE: 'Down payment cannot exceed the product price.',
+  CASH_SALE: 'Nothing is left to finance; record this as a cash sale instead.',
+  INVALID_COUNT: 'Total months must be a whole number between 1 and 60.',
+  COUNT_EXCEEDS_PRINCIPAL: 'The financed amount is too small for that many installments.',
+  CHARGE_NOT_ALLOWED: 'Zero-charge plans cannot include a fixed charge.',
+  CHARGE_REQUIRED: 'Enter the fixed charge for a fixed-markup plan.',
+  CHARGE_EXCEEDS_LIMIT: 'The fixed charge exceeds the allowed limit (50% of the financed amount).',
+  INVALID_METHOD: 'Choose a financing method.',
+  INVALID_FREQUENCY: 'Unsupported payment frequency.',
+  INVALID_DATE: 'Choose a valid first due date.',
+};
+
+/** Quote from the current inputs; null while required inputs are incomplete. */
+export function quoteFromInputs(values: Partial<QuoteInputs>): QuoteResult | null {
+  const cashPrice = parsePkr(values.product_price);
+  const downPayment = parsePkr(values.down_payment ?? 0);
+  const fixedCharge = values.method === 'fixed_markup' ? parsePkr(values.fixed_charge ?? 0) : 0;
+  if (cashPrice === null || downPayment === null || fixedCharge === null) return null;
+  if (!values.method || !values.first_due_date || !Number.isFinite(values.total_months)) return null;
+
+  return createQuote({
+    cashPrice,
+    downPayment,
+    method: values.method,
+    fixedCharge,
+    installmentCount: values.total_months as number,
+    frequency: 'monthly',
+    firstDueDate: values.first_due_date,
+  });
 }
 
-/**
- * Contract application form component
- * 
- * @param {ContractApplicationFormProps} props - Component props
- * @returns {JSX.Element} Contract application form UI
- */
+const quoteErrorMessages = (result: Extract<QuoteResult, { ok: false }>) =>
+  [...new Set(result.errors.map((error) => QUOTE_ERROR_MESSAGES[error.code]))];
+
 export function ContractApplicationForm({ onSuccess }: ContractApplicationFormProps) {
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
 
@@ -81,42 +102,54 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
       product_name: '',
       product_price: 0,
       down_payment: 0,
-      interest_rate: 0,
+      method: 'zero_charge',
+      fixed_charge: 0,
       total_months: 12,
+      first_due_date: '',
     },
   });
 
-  const [productPrice, downPayment, interestRate, totalMonths, guarantorId] = useWatch({
+  const [productPrice, downPayment, method, fixedCharge, totalMonths, firstDueDate, guarantorId] = useWatch({
     control,
-    name: ['product_price', 'down_payment', 'interest_rate', 'total_months', 'guarantor_id'],
+    name: ['product_price', 'down_payment', 'method', 'fixed_charge', 'total_months', 'first_due_date', 'guarantor_id'],
   });
-  const calculationPreview = calculatePreview(productPrice, downPayment, interestRate, totalMonths);
+  const quoteResult = quoteFromInputs({
+    product_price: productPrice,
+    down_payment: downPayment,
+    method,
+    fixed_charge: fixedCharge,
+    total_months: totalMonths,
+    first_due_date: firstDueDate,
+  });
+  const quote = quoteResult?.ok ? quoteResult.quote : null;
 
-  /**
-   * Handle form submission
-   */
   const onSubmit = async (data: ContractFormData) => {
     if (!selectedCustomerId) {
       alert('Please select a customer');
       return;
     }
 
-    try {
-      // Recalculate from resolver-validated inputs, never a stale/hidden preview.
-      const preview = calculatePreview(data.product_price, data.down_payment, data.interest_rate, data.total_months);
-      if (!preview) {
-        setError('root', { message: 'Check the payment plan inputs before submitting.' });
-        return;
-      }
+    // Re-quote from resolver-validated inputs, never a stale preview.
+    const result = quoteFromInputs(data);
+    if (!result?.ok) {
+      setError('root', {
+        message: result ? quoteErrorMessages(result).join(' ') : 'Check the payment plan inputs before submitting.',
+      });
+      return;
+    }
 
+    try {
+      // The contracts table predates the engine: it has no charge, final-payment
+      // or schedule columns, so the quote snapshot is not persisted yet. That is
+      // one reason approval stays behind the financing-terms flag.
       await createContract.mutateAsync({
         customer_id: selectedCustomerId,
         guarantor_id: data.guarantor_id || null,
         product_name: data.product_name,
-        product_price: data.product_price,
-        down_payment: data.down_payment,
-        interest_rate: data.interest_rate,
-        monthly_installment: preview.monthlyInstallment,
+        product_price: result.quote.input.cashPrice / 100,
+        down_payment: result.quote.input.downPayment / 100,
+        interest_rate: 0,
+        monthly_installment: result.quote.regularInstallment / 100,
         total_months: data.total_months,
       });
 
@@ -128,15 +161,19 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
   };
 
   const selectedCustomer = customers?.find((c) => c.customer_id === selectedCustomerId);
-  const debtToIncomeRatio = selectedCustomer?.monthly_income
-    ? FinancialCalculator.calculateDebtToIncomeRatio(
-        calculationPreview?.monthlyInstallment || 0,
-        selectedCustomer.monthly_income
-      )
+  const debtToIncomeRatio = quote && selectedCustomer?.monthly_income
+    ? (quote.regularInstallment / 100 / selectedCustomer.monthly_income) * 100
     : null;
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
+      {!financingTermsApproved && (
+        <p role="note" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
+          Financing terms are awaiting finance/legal sign-off. Applications are saved as pending and
+          cannot be approved yet.
+        </p>
+      )}
+
       <div className="space-y-2">
         <Label htmlFor="customer_id">
           Customer <span className="text-destructive">*</span>
@@ -221,7 +258,7 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
         </div>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid gap-4 md:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor="down_payment">Down Payment (PKR)</Label>
           <Input
@@ -238,19 +275,42 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="interest_rate">Interest Rate (%)</Label>
-          <Input
-            id="interest_rate"
-            type="number"
-            step="0.01"
-            {...register('interest_rate', { valueAsNumber: true })}
-            placeholder="12"
-            aria-invalid={errors.interest_rate ? 'true' : 'false'}
-          />
-          {errors.interest_rate && (
-            <p className="text-sm text-destructive">{errors.interest_rate.message}</p>
-          )}
+          <Label htmlFor="method">Financing Method</Label>
+          <Select
+            value={method}
+            onValueChange={(value) => {
+              setValue('method', value as ContractFormData['method']);
+              if (value === 'zero_charge') setValue('fixed_charge', 0);
+            }}
+          >
+            <SelectTrigger id="method">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="zero_charge">Zero charge</SelectItem>
+              <SelectItem value="fixed_markup">Fixed markup</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-3">
+        {method === 'fixed_markup' && (
+          <div className="space-y-2">
+            <Label htmlFor="fixed_charge">Fixed Charge (PKR)</Label>
+            <Input
+              id="fixed_charge"
+              type="number"
+              step="0.01"
+              {...register('fixed_charge', { valueAsNumber: true })}
+              placeholder="10000"
+              aria-invalid={errors.fixed_charge ? 'true' : 'false'}
+            />
+            {errors.fixed_charge && (
+              <p className="text-sm text-destructive">{errors.fixed_charge.message}</p>
+            )}
+          </div>
+        )}
 
         <div className="space-y-2">
           <Label htmlFor="total_months">
@@ -267,43 +327,62 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
             <p className="text-sm text-destructive">{errors.total_months.message}</p>
           )}
         </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="first_due_date">
+            First Due Date <span className="text-destructive">*</span>
+          </Label>
+          <Input
+            id="first_due_date"
+            type="date"
+            {...register('first_due_date')}
+            aria-invalid={errors.first_due_date ? 'true' : 'false'}
+          />
+          {errors.first_due_date && (
+            <p className="text-sm text-destructive">{errors.first_due_date.message}</p>
+          )}
+        </div>
       </div>
 
-      {calculationPreview && (
+      {quoteResult && !quoteResult.ok && (
+        <ul className="list-disc space-y-1 pl-5 text-sm text-destructive">
+          {quoteErrorMessages(quoteResult).map((message) => <li key={message}>{message}</li>)}
+        </ul>
+      )}
+
+      {quote && (
         <Card>
           <CardHeader>
             <CardTitle>Payment Plan Preview</CardTitle>
-            <CardDescription>Calculated based on your inputs</CardDescription>
+            <CardDescription>Quote {quote.calculationVersion}; amounts are exact to the paisa</CardDescription>
           </CardHeader>
           <CardContent className="space-y-2">
             <div className="flex justify-between">
-              <span>Principal Amount:</span>
-              <span className="font-medium">
-                PKR {calculationPreview.principal.toLocaleString()}
-              </span>
+              <span>Financed Principal:</span>
+              <span className="font-medium">{formatPkr(quote.principal)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span>Fixed Charge:</span>
+              <span className="font-medium">{formatPkr(quote.charge)}</span>
             </div>
             <div className="flex justify-between">
               <span>Monthly Installment:</span>
-              <span className="font-medium">
-                PKR {calculationPreview.monthlyInstallment.toLocaleString(undefined, {
-                  maximumFractionDigits: 2,
-                })}
-              </span>
+              <span className="font-medium">{formatPkr(quote.regularInstallment)}</span>
+            </div>
+            {quote.finalInstallment !== quote.regularInstallment && (
+              <div className="flex justify-between">
+                <span>Final Installment:</span>
+                <span className="font-medium">{formatPkr(quote.finalInstallment)}</span>
+              </div>
+            )}
+            <div className="flex justify-between">
+              <span>Total Payable (incl. down payment):</span>
+              <span className="font-medium">{formatPkr(quote.totalPayable)}</span>
             </div>
             <div className="flex justify-between">
-              <span>Total Amount:</span>
+              <span>Schedule:</span>
               <span className="font-medium">
-                PKR {calculationPreview.totalAmount.toLocaleString(undefined, {
-                  maximumFractionDigits: 2,
-                })}
-              </span>
-            </div>
-            <div className="flex justify-between">
-              <span>Total Interest:</span>
-              <span className="font-medium">
-                PKR {calculationPreview.totalInterest.toLocaleString(undefined, {
-                  maximumFractionDigits: 2,
-                })}
+                {quote.schedule[0].dueDate} → {quote.schedule[quote.schedule.length - 1].dueDate}
               </span>
             </div>
             {debtToIncomeRatio !== null && (
@@ -325,7 +404,7 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
       {errors.root && <p role="alert" className="text-sm text-destructive">{errors.root.message}</p>}
 
       <div className="flex justify-end gap-2 pt-4">
-        <Button type="submit" disabled={isSubmitting || !selectedCustomerId || !calculationPreview}>
+        <Button type="submit" disabled={isSubmitting || !selectedCustomerId || !quote}>
           {isSubmitting ? (
             <>
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -339,4 +418,3 @@ export function ContractApplicationForm({ onSuccess }: ContractApplicationFormPr
     </form>
   );
 }
-
