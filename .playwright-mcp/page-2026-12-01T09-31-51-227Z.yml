@@ -1,0 +1,13 @@
+- generic [active] [ref=f4e1]:
+  - generic [ref=f4e2]:
+    - generic [ref=f4e4]:
+      - generic [ref=f4e5]: M
+      - generic [ref=f4e7]: Loading InstalEase...
+      - generic [ref=f4e8]: Please wait
+    - contentinfo [ref=f4e9]:
+      - paragraph [ref=f4e10]:
+        - text: © 2026
+        - link "MTK Codex" [ref=f4e11] [cursor=pointer]:
+          - /url: https://mtkcodex.tech
+        - text: . All rights reserved.
+  - button "Open Next.js Dev Tools" [ref=f4e17] [cursor=pointer]

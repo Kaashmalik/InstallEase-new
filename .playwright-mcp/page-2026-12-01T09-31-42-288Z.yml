@@ -1,0 +1,158 @@
+- generic [active] [ref=f3e1]:
+  - generic [ref=f3e2]:
+    - button "View in English" [ref=f3e4]: English
+    - banner [ref=f3e9]:
+      - generic [ref=f3e10]:
+        - generic [ref=f3e11]: لائیو ڈیمو · مثالی قیمتیں
+        - heading "ہر چیز قسطوں پر، سیکنڈوں میں حساب" [level=1] [ref=f3e15]
+        - paragraph [ref=f3e16]: موبائل، موٹر سائیکل، فریج، سولر اور سولر ٹیوب ویل — دستخط سے پہلے ماہانہ قسط، ایڈوانس، منافع اور دکان کو درکار کاغذات بالکل درست۔
+        - generic [ref=f3e17]:
+          - generic [ref=f3e18]:
+            - generic [ref=f3e19]: "5"
+            - generic [ref=f3e20]: اقسام کی مصنوعات
+          - generic [ref=f3e21]:
+            - generic [ref=f3e22]: 3–60
+            - generic [ref=f3e23]: مہینے
+          - generic [ref=f3e24]:
+            - generic [ref=f3e25]: Rs 0.01
+            - generic [ref=f3e26]: پیسے پیسے کا درست حساب
+    - main [ref=f3e27]:
+      - region "1 آپ قسطوں پر کیا لینا چاہتے ہیں؟" [ref=f3e28]:
+        - heading "1 آپ قسطوں پر کیا لینا چاہتے ہیں؟" [level=2] [ref=f3e29]:
+          - generic [ref=f3e30]: "1"
+          - text: آپ قسطوں پر کیا لینا چاہتے ہیں؟
+        - tablist "مصنوعات کی قسم" [ref=f3e31]:
+          - tab "موبائل دکان کی قیمتیں، PTA چیک" [selected] [ref=f3e32]:
+            - generic [ref=f3e35]: موبائل
+            - generic [ref=f3e36]: دکان کی قیمتیں، PTA چیک
+          - tab "موٹر سائیکل فلیٹ یا بینک طرز منافع، رجسٹریشن" [ref=f3e37]:
+            - generic [ref=f3e43]: موٹر سائیکل
+            - generic [ref=f3e44]: فلیٹ یا بینک طرز منافع، رجسٹریشن
+          - tab "گھریلو سامان ڈیلر فارمولا، زیادہ مالیت پر چیک" [ref=f3e45]:
+            - generic [ref=f3e48]: گھریلو سامان
+            - generic [ref=f3e49]: ڈیلر فارمولا، زیادہ مالیت پر چیک
+          - tab "گھریلو سولر بل کے حساب سے سائز، نیٹ میٹرنگ" [ref=f3e50]:
+            - generic [ref=f3e57]: گھریلو سولر
+            - generic [ref=f3e58]: بل کے حساب سے سائز، نیٹ میٹرنگ
+          - tab "سولر ٹیوب ویل پمپ HP، موٹر کی قسم، VFD" [ref=f3e59]:
+            - generic [ref=f3e63]: سولر ٹیوب ویل
+            - generic [ref=f3e64]: پمپ HP، موٹر کی قسم، VFD
+      - region "2 چیز منتخب کریں" [ref=f3e65]:
+        - heading "2 چیز منتخب کریں" [level=2] [ref=f3e66]:
+          - generic [ref=f3e67]: "2"
+          - text: چیز منتخب کریں
+        - generic [ref=f3e68]:
+          - 'button "Redmi 15C Xiaomi Rs 32,000 نقد Handset: PTA approved" [pressed] [ref=f3e69]':
+            - generic [ref=f3e70]: Redmi 15C
+            - generic [ref=f3e75]: Xiaomi
+            - generic [ref=f3e76]: Rs 32,000 نقد
+            - generic [ref=f3e77]: "Handset: PTA approved"
+          - 'button "Imported phone, non-PTA Rs 60,000 نقد Handset: Non-PTA" [ref=f3e78]':
+            - generic [ref=f3e79]: Imported phone, non-PTA
+            - generic [ref=f3e81]: Rs 60,000 نقد
+            - generic [ref=f3e82]: "Handset: Non-PTA"
+      - region "3 پلان، ایڈوانس اور مدت منتخب کریں" [ref=f3e83]:
+        - generic [ref=f3e84]:
+          - heading "3 پلان، ایڈوانس اور مدت منتخب کریں" [level=2] [ref=f3e85]:
+            - generic [ref=f3e86]: "3"
+            - text: پلان، ایڈوانس اور مدت منتخب کریں
+          - generic [ref=f3e87]:
+            - button "Mobile easy installments (price list)" [pressed] [ref=f3e88]
+            - button "Mobile 0% (3 months)" [ref=f3e89]
+            - button "Bank-style (2% per month reducing)" [ref=f3e90]
+            - button "Islamic fixed price (Musawamah)اسلامی" [ref=f3e91]
+          - paragraph [ref=f3e92]: Shop price list per tenure
+          - paragraph [ref=f3e93]: مصنوعات کی تفصیل دکان کی فہرست کے مطابق انگریزی میں ہے۔
+          - generic [ref=f3e94]:
+            - generic [ref=f3e95]:
+              - generic [ref=f3e96]: ایڈوانس (پیشگی ادائیگی)
+              - generic [ref=f3e97]:
+                - strong [ref=f3e98]: 30%
+                - text: · Rs 9,600
+            - slider "ایڈوانس (پیشگی ادائیگی)" [ref=f3e99]: "30"
+            - generic [ref=f3e100]:
+              - generic [ref=f3e101]: کم از کم 25%
+              - generic [ref=f3e102]: 80%
+          - generic [ref=f3e103]:
+            - generic [ref=f3e104]: مدت
+            - generic [ref=f3e105]:
+              - button "3 ماہ Rs 9,467" [ref=f3e106]:
+                - generic [ref=f3e107]: 3 ماہ
+                - generic [ref=f3e108]: Rs 9,467
+              - button "6 ماہ Rs 5,900" [pressed] [ref=f3e109]:
+                - generic [ref=f3e110]: 6 ماہ
+                - generic [ref=f3e111]: Rs 5,900
+              - button "9 ماہ Rs 4,267" [ref=f3e112]:
+                - generic [ref=f3e113]: 9 ماہ
+                - generic [ref=f3e114]: Rs 4,267
+              - button "12 ماہ Rs 3,533" [ref=f3e115]:
+                - generic [ref=f3e116]: 12 ماہ
+                - generic [ref=f3e117]: Rs 3,533
+          - generic [ref=f3e118]:
+            - generic [ref=f3e119]: دکان یہ مانگے گی
+            - list [ref=f3e124]:
+              - listitem [ref=f3e125]:
+                - generic [ref=f3e129]: 1 ضامن، شناختی کارڈ کے ساتھ
+              - listitem [ref=f3e130]:
+                - generic [ref=f3e134]: Customer CNIC copy
+              - listitem [ref=f3e135]:
+                - generic [ref=f3e139]: Guarantor CNIC copy
+              - listitem [ref=f3e140]:
+                - generic [ref=f3e144]: Customer photo
+              - listitem [ref=f3e145]:
+                - generic [ref=f3e149]: صرف PTA سے منظور شدہ موبائل
+        - generic [ref=f3e150]:
+          - heading "4 آپ کا قسط پلان" [level=2] [ref=f3e151]:
+            - generic [ref=f3e152]: "4"
+            - text: آپ کا قسط پلان
+          - generic [ref=f3e153]:
+            - generic [ref=f3e154]:
+              - generic [ref=f3e155]: ماہانہ قسط
+              - generic [ref=f3e156]: Rs 5,900
+              - generic [ref=f3e157]: × 6 مہینے
+            - generic [ref=f3e158]:
+              - generic [ref=f3e159]:
+                - img "Advance Rs 9,600, remaining cash price Rs 22,400, markup Rs 13,000" [ref=f3e160]
+                - generic [ref=f3e164]:
+                  - generic [ref=f3e165]: دستخط پر ادائیگی
+                  - generic [ref=f3e167]: باقی نقد قیمت
+                  - generic [ref=f3e169]: منافع
+              - generic [ref=f3e171]:
+                - generic [ref=f3e172]:
+                  - term [ref=f3e173]: نقد قیمت
+                  - definition [ref=f3e174]: Rs 32,000
+                - generic [ref=f3e175]:
+                  - term [ref=f3e176]: دستخط پر واجب
+                  - definition [ref=f3e177]: Rs 9,600
+                - generic [ref=f3e178]:
+                  - term [ref=f3e179]: منافع
+                  - definition [ref=f3e180]:
+                    - text: Rs 13,000
+                    - generic [ref=f3e181]: (40.6%)
+                - generic [ref=f3e182]:
+                  - term [ref=f3e183]: قسطوں پر کل قیمت
+                  - definition [ref=f3e184]: Rs 45,000
+              - generic [ref=f3e185]:
+                - generic [ref=f3e186]: ہر قسط کے بعد بقایا
+                - generic [ref=f3e194]:
+                  - generic [ref=f3e195]: 2027-01-10
+                  - generic [ref=f3e196]: مکمل ادائیگی 2027-06-10
+          - 'link "دکاندار: یہ درخواست بنانے کے لیے سائن ان کریں" [ref=f3e197] [cursor=pointer]':
+            - /url: /auth/login
+      - region "دکان میں InstalEase کیسے کام کرتا ہے" [ref=f3e201]:
+        - heading "دکان میں InstalEase کیسے کام کرتا ہے" [level=2] [ref=f3e202]
+        - list [ref=f3e204]:
+          - listitem [ref=f3e205]:
+            - generic [ref=f3e210]: حساب
+            - paragraph [ref=f3e211]: ہر مدت اور ایڈوانس کا پیسے پیسے تک درست حساب۔
+          - listitem [ref=f3e212]:
+            - generic [ref=f3e218]: تصدیق
+            - paragraph [ref=f3e219]: شناختی کارڈ، ضامن، کاغذات اور چیک کی جانچ۔
+          - listitem [ref=f3e220]:
+            - generic [ref=f3e225]: منظوری
+            - paragraph [ref=f3e226]: سرور اور ڈیٹا بیس ہر شرط دوبارہ چیک کرتے ہیں۔
+          - listitem [ref=f3e227]:
+            - generic [ref=f3e232]: وصولی
+            - paragraph [ref=f3e233]: ہر قسط کا شیڈول، یاد دہانی اور رسید۔
+      - paragraph [ref=f3e234]: ڈیمو دکان، مثالی قیمتیں — یہ مارکیٹ ریٹ یا قرض کی پیشکش نہیں۔ حتمی شرائط تصدیق کے بعد دکان طے کرے گی۔
+  - button "Open Next.js Dev Tools" [ref=f3e240] [cursor=pointer]

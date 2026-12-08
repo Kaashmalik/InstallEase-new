@@ -1,0 +1,39 @@
+- generic [active] [ref=e1]:
+  - generic [ref=e2]:
+    - generic [ref=e4]:
+      - generic [ref=e5]:
+        - generic [ref=e6]: Welcome to QistPay
+        - generic [ref=e7]: QistPay by MTK Codex · Sign in to your account to continue
+      - generic [ref=e9]:
+        - generic [ref=e10]:
+          - button "Email" [ref=e11]
+          - button "Phone" [ref=e12]
+        - generic [ref=e13]:
+          - generic [ref=e14]: Email Address
+          - textbox "Email Address" [ref=e15]:
+            - /placeholder: you@example.com
+        - generic [ref=e16]:
+          - generic [ref=e17]: Password
+          - generic [ref=e18]:
+            - textbox "Password" [ref=e19]:
+              - /placeholder: Enter your password
+            - button "Show password" [ref=e20]
+        - button "Sign In" [ref=e24]
+        - link "Forgot your password?" [ref=e26] [cursor=pointer]:
+          - /url: /auth/forgot-password
+        - generic [ref=e27]:
+          - text: Don't have an account?
+          - link "Sign up" [ref=e28] [cursor=pointer]:
+            - /url: /auth/signup
+        - generic [ref=e29]:
+          - text: Shopping on installments?
+          - link "See how a plan works" [ref=e30] [cursor=pointer]:
+            - /url: /demo
+    - contentinfo [ref=e31]:
+      - generic [ref=e32]:
+        - paragraph [ref=e33]:
+          - text: Powered by
+          - link "MTK Codex" [ref=e34] [cursor=pointer]:
+            - /url: https://mtkcodex.tech
+        - paragraph [ref=e35]: © 2026 MTK Codex. All rights reserved.
+  - button "Open Next.js Dev Tools" [ref=e41] [cursor=pointer]

@@ -1,0 +1,10 @@
+[     243ms] [LOG] [Fast Refresh] rebuilding @ http://localhost:3123/_next/static/chunks/node_modules_next_dist_10exc079c6ykt._.js:767
+[    1280ms] [LOG] [Fast Refresh] done in 1145ms @ http://localhost:3123/_next/static/chunks/node_modules_next_dist_10exc079c6ykt._.js:767
+[    1695ms] [WARNING] [@sentry/nextjs] You have enabled `debug: true`, but Sentry debug logging was removed from your bundle (likely via `bundleSizeOptimizations.excludeDebugStatements: true` or `webpack.treeshake.removeDebugLogging: true`). Set that option to `false` to see Sentry debug output. @ http://localhost:3123/_next/static/chunks/node_modules_%40sentry_nextjs_build_esm_18tg6mqovego0._.js:168
+[    1695ms] [WARNING] [Sentry] Cannot initialize SDK with `debug` option using a non-debug bundle. @ http://localhost:3123/_next/static/chunks/node_modules_%40sentry_core_build_esm_0aohtse3kjk-h._.js:3798
+[    1699ms] [INFO] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold @ http://localhost:3123/_next/static/chunks/node_modules_next_dist_10exc079c6ykt._.js:767
+[    1720ms] [WARNING] Supabase URL or Anon Key is missing. Please set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY in your .env.local file. @ http://localhost:3123/_next/static/chunks/node_modules_next_dist_10exc079c6ykt._.js:767
+[    1723ms] [LOG] [HMR] connected @ http://localhost:3123/_next/static/chunks/node_modules_next_dist_10exc079c6ykt._.js:767
+[    2076ms] [LOG] [Fast Refresh] rebuilding @ http://localhost:3123/_next/static/chunks/node_modules_next_dist_10exc079c6ykt._.js:767
+[    2641ms] [LOG] [Fast Refresh] done in 669ms @ http://localhost:3123/_next/static/chunks/node_modules_next_dist_10exc079c6ykt._.js:767
+[    3204ms] [VERBOSE] [DOM] Input elements should have autocomplete attributes (suggested: "current-password"): (More info: https://goo.gl/9p2vKq) %o @ http://localhost:3123/auth/login:1

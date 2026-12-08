@@ -1,0 +1,40 @@
+- generic [active] [ref=f4e1]:
+  - button "Open Next.js Dev Tools" [ref=f4e17] [cursor=pointer]
+  - alert [ref=f4e21]
+  - generic [ref=f4e22]:
+    - generic [ref=f4e24]:
+      - generic [ref=f4e25]:
+        - generic [ref=f4e26]: Welcome to InstalEase
+        - generic [ref=f4e27]: Sign in to your account to continue
+      - generic [ref=f4e29]:
+        - generic [ref=f4e30]:
+          - button "Email" [ref=f4e31]
+          - button "Phone" [ref=f4e32]
+        - generic [ref=f4e33]:
+          - generic [ref=f4e34]: Email Address
+          - textbox "Email Address" [ref=f4e35]:
+            - /placeholder: you@example.com
+        - generic [ref=f4e36]:
+          - generic [ref=f4e37]: Password
+          - generic [ref=f4e38]:
+            - textbox "Password" [ref=f4e39]:
+              - /placeholder: Enter your password
+            - button "Show password" [ref=f4e40]
+        - button "Sign In" [ref=f4e44]
+        - link "Forgot your password?" [ref=f4e46] [cursor=pointer]:
+          - /url: /auth/forgot-password
+        - generic [ref=f4e47]:
+          - text: Don't have an account?
+          - link "Sign up" [ref=f4e48] [cursor=pointer]:
+            - /url: /auth/signup
+        - generic [ref=f4e49]:
+          - text: Shopping on installments?
+          - link "See how a plan works" [ref=f4e50] [cursor=pointer]:
+            - /url: /demo
+    - contentinfo [ref=f4e51]:
+      - generic [ref=f4e52]:
+        - paragraph [ref=f4e53]:
+          - text: Powered by
+          - link "MTK Codex" [ref=f4e54] [cursor=pointer]:
+            - /url: https://mtkcodex.tech
+        - paragraph [ref=f4e55]: © 2026 MTK Codex. All rights reserved.
