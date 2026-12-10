@@ -30,9 +30,9 @@
 
 ### Active roadmap
 
-See **[Master Product & Engineering Roadmap 2026](./MASTER_ROADMAP_2026.md)** for the consolidated plan covering user roles, business and installment type selection, financial correctness, security, professional UX, and release gates. Earlier phase summaries and production-readiness labels below are historical claims, not current verification.
+See **[Master Product & Engineering Roadmap 2026](../docs/product/MASTER_ROADMAP_2026.md)** for the consolidated plan covering user roles, business and installment type selection, financial correctness, security, professional UX, and release gates. Production-readiness labels below are historical claims, not current verification.
 
-See **[Product Blueprint 2026](./PRODUCT_BLUEPRINT_2026.md)** for product scope: module catalogue and SaaS tiers, credit score/defaulter checks, collections, Pakistan → US → international expansion, and the OKLCH design system.
+See **[Product Blueprint 2026](../docs/product/PRODUCT_BLUEPRINT_2026.md)** for product scope: module catalogue and SaaS tiers, credit score/defaulter checks, collections, Pakistan → US → international expansion, and the OKLCH design system.
 
 InstalEase is a comprehensive **SaaS (Software as a Service)** platform developed by **MTK Codex** for managing installment plans in retail businesses. Perfect for shops selling home appliances, mobile phones, electronics, and furniture.
 
@@ -271,10 +271,10 @@ See `env.example` for complete list.
 
 InstalEase is ready for production deployment! See the comprehensive deployment guides:
 
-- **[Quick Deployment Steps](./DEPLOYMENT_STEPS.md)** - Quick reference for deploying
-- **[Complete Deployment Guide](./DEPLOYMENT.md)** - Detailed deployment instructions
-- **[Beta Testing Guide](./BETA_TESTING.md)** - Beta testing setup and management
-- **[Security Audit Checklist](./SECURITY_AUDIT.md)** - Security verification
+- **[Quick Deployment Steps](../docs/deployment/DEPLOYMENT_STEPS.md)** - Quick reference for deploying
+- **[Complete Deployment Guide](../docs/deployment/DEPLOYMENT.md)** - Detailed deployment instructions
+- **[Beta Testing Guide](../docs/product/BETA_TESTING.md)** - Beta testing setup and management
+- **[Security Audit Checklist](../docs/security/SECURITY_AUDIT.md)** - Security verification
 
 ### Quick Deploy
 
@@ -283,14 +283,11 @@ InstalEase is ready for production deployment! See the comprehensive deployment 
 3. Set up GitHub secrets for CI/CD
 4. Push to `main` branch - automatic deployment!
 
-See [DEPLOYMENT_STEPS.md](./DEPLOYMENT_STEPS.md) for detailed instructions.
+See [DEPLOYMENT_STEPS.md](../docs/deployment/DEPLOYMENT_STEPS.md) for detailed instructions.
 
-## Phase Summaries
+## Version History
 
-- **[Phase 2 Summary](./PHASE2_SUMMARY.md)** - Core features implementation
-- **[Phase 3 Summary](./PHASE3_SUMMARY.md)** - Polish & advanced features
-- **[Phase 4 Summary](./PHASE4_SUMMARY.md)** - Production deployment & DevOps
-- **[Changelog](./CHANGELOG.md)** - Version history and changes
+- **[Changelog](../CHANGELOG.md)** - Version history and changes
 
 ## Contributing
 

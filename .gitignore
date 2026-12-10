@@ -1,0 +1,11 @@
+# Local credentials and environment files
+supabase.txt
+.env*
+!.env.example
+
+# OS / tooling noise
+*.stackdump
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

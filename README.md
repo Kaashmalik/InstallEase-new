@@ -109,3 +109,42 @@ InstalEase is a multi-tenant SaaS platform for managing installment plans in ret
 - **late_fees** — Late fee tracking
 
 All tables have RLS enabled for data isolation between shops.
+
+---
+
+## Repository Structure
+
+```
+.
+├── .github/workflows/      CI pipeline (lint, type-check, tests, build)
+├── instalease/             Next.js application
+│   ├── src/                App source (app router, components, lib, hooks)
+│   ├── public/             Static assets
+│   ├── supabase/
+│   │   ├── migrations/         Active database migrations (applied by Supabase CLI)
+│   │   ├── functions/          Edge functions
+│   │   ├── tests/              Database tests
+│   │   └── legacy-sql/         Archived SQL from the original schema (never run)
+│   ├── e2e/                Playwright end-to-end tests
+│   ├── load-tests/         Artillery load tests
+│   ├── scripts/            Smoke and production verification scripts
+│   └── env.example         Environment variable template
+├── docs/
+│   ├── setup/              Environment, auth, email, Supabase and realtime setup
+│   ├── deployment/         Deployment guides
+│   ├── product/            Roadmap, product blueprint, beta testing
+│   └── security/           Security audit checklist
+└── CHANGELOG.md
+```
+
+## Getting Started
+
+```bash
+cd instalease
+cp env.example .env.local   # fill in Supabase URL and keys
+npm ci
+npm run dev
+```
+
+See [instalease/README.md](instalease/README.md) for full developer documentation and
+[docs/setup/SETUP.md](docs/setup/SETUP.md) for detailed setup.
