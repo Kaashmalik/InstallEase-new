@@ -36,7 +36,7 @@ InstalEase is a multi-tenant SaaS platform for managing installment plans in ret
 
 ## Live URL
 
-**Deployed:** [https://instalease.mtkcodex.site](https://instalease.mtkcodex.site)
+**Deployed:** [https://instalease.mtkcodex.tech](https://instalease.mtkcodex.tech)
 
 ---
 
@@ -77,8 +77,8 @@ InstalEase is a multi-tenant SaaS platform for managing installment plans in ret
 
 - **Developed by:** MALIK TECH (MTKCODEX.SITE)
 - **Developer:** Malik Kashif
-- **Website:** [https://mtkcodex.site](https://mtkcodex.site)
-- **Email:** contact@mtkcodex.site
+- **Website:** [https://mtkcodex.tech](https://mtkcodex.tech)
+- **Email:** contact@mtkcodex.tech
 - **GitHub:** [@Kaashmalik](https://github.com/Kaashmalik)
 - **Version:** 1.1.0
 - **License:** Proprietary
